@@ -19,6 +19,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -48,13 +54,15 @@ import com.mytwin.screen.ScreenStore
 import kotlinx.coroutines.launch
 
 @Composable
-private fun PermissionRow(label: String, why: String, on: Boolean, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+private fun PermissionRow(icon: ImageVector, label: String, why: String, on: Boolean, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        IconBadge(icon, on)
         Column(Modifier.weight(1f)) {
-            Text("$label: ${if (on) "on" else "off"}")
+            Text(label, style = MaterialTheme.typography.bodyLarge)
             Hint(why)
         }
-        if (!on) TextButton(onOpen) { Text("Turn on") }
+        if (on) Pill("On", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, Icons.Default.Check)
+        else FilledTonalButton(onOpen) { Text("Turn on") }
     }
 }
 
@@ -82,8 +90,8 @@ fun SetupScreen() {
     val screenReading by graph.prefs.screenReading.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf(false) }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Setup", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        ScreenTitle("Setup")
         Section("Permissions") {
             val granted = remember(checked) {
                 Triple(
@@ -91,7 +99,7 @@ fun SetupScreen() {
                     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
                 )
             }
-            PermissionRow("Read message notifications", "To see new messages. Required.", listener) {
+            PermissionRow(Icons.Default.Notifications, "Read message notifications", "To see new messages. Required.", listener) {
                 context.startActivity(
                     Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
                         Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
@@ -99,18 +107,18 @@ fun SetupScreen() {
                     ),
                 )
             }
-            PermissionRow("Show notifications", "To tell you when a draft is ready.", granted.first) {
+            PermissionRow(TwinIcons.Chats, "Show notifications", "To tell you when a draft is ready.", granted.first) {
                 context.startActivity(
                     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                 )
             }
-            PermissionRow("Read SMS history", "To learn your tone from past texts.", granted.second) {
+            PermissionRow(Icons.Default.Email, "Read SMS history", "To learn your tone from past texts.", granted.second) {
                 ask.launch(Manifest.permission.READ_SMS)
             }
-            PermissionRow("Read open chats", "To see replies you type in WhatsApp, Messenger and Instagram.", screenOn) {
+            PermissionRow(TwinIcons.Eye, "Read open chats", "To see replies you type in WhatsApp, Messenger and Instagram.", screenOn) {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
-            PermissionRow("Run in the background", "Some phones stop apps to save battery.", granted.third) {
+            PermissionRow(TwinIcons.Battery, "Run in the background", "Some phones stop apps to save battery.", granted.third) {
                 context.startActivity(
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()),
                 )
@@ -169,7 +177,7 @@ private fun AboutYou() {
             graph.prefs.setGeneralProfile(GeneralProfile(text, edited = text != null, messageCount = general.messageCount))
             status = if (text != null) "Saved. MyTwin won't overwrite your version." else "Cleared. The AI will write a new one."
         }
-        status?.let { Text(it) }
+        status?.let { Note(it) }
     }
 }
 

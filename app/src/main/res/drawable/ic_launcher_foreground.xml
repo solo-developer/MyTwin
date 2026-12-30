@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two matching bubbles: theirs, and the reply in your voice. Kept inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M33,33h30a6,6 0,0 1,6 6v14a6,6 0,0 1,-6 6H43l-10,8v-8a6,6 0,0 1,-6 -6V39a6,6 0,0 1,6 -6z" />
+    <path android:fillColor="#8FD8CC" android:pathData="M74,46h1a6,6 0,0 1,6 6v14a6,6 0,0 1,-6 6v8l-10,-8H52a6,6 0,0 1,-6 -6v-2h17a11,11 0,0 0,11 -11z" />
+</vector>

@@ -1,24 +1,34 @@
 package com.mytwin.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +47,7 @@ import com.mytwin.capture.CaptureStore
 import com.mytwin.capture.ReplySender
 import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
+import com.mytwin.data.DraftWithName
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
@@ -47,40 +59,68 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onSetup: (Int) -> Unit) {
     val providers by graph.providers.state.collectAsStateWithLifecycle()
     val listening by CaptureStore.listenerConnected.collectAsStateWithLifecycle()
 
-    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Drafts", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineSmall) }
-        if (!listening) item {
-            Section("Turn on message reading") {
-                Text("MyTwin needs access to notifications to see new messages.")
-                TextButton({ onSetup(MainActivity.TAB_SETUP) }) { Text("Open setup") }
+    val someoneOn = contacts?.any { it.enabled }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            val waiting = drafts?.size ?: 0
+            ScreenTitle("Drafts", if (waiting == 0) null else if (waiting == 1) "1 reply waiting for you" else "$waiting replies waiting for you")
+        }
+        if (!listening || providers.active == null || someoneOn == false) item {
+            Section("Finish setting up") {
+                SetupStep(listening, "Turn on message reading", "MyTwin needs access to notifications to see new messages.", "Open setup") { onSetup(MainActivity.TAB_SETUP) }
+                SetupStep(providers.active != null, "Choose an AI provider", "Nothing is drafted until one is active.", "Set up AI") { onSetup(MainActivity.TAB_AI) }
+                SetupStep(
+                    someoneOn == true, "Switch on a contact",
+                    "MyTwin only drafts for people you switch on. They appear after they message you, or when you import a chat.", "Open contacts",
+                ) { onSetup(MainActivity.TAB_CONTACTS) }
             }
         }
-        if (providers.active == null) item {
-            Section("Choose an AI provider") {
-                Text("Nothing is drafted until one is active.")
-                TextButton({ onSetup(MainActivity.TAB_AI) }) { Text("Set up AI") }
-            }
+        if (someoneOn == true && drafts?.isEmpty() == true) item {
+            EmptyState(TwinIcons.Chats, "No drafts waiting", "When someone you switched on messages you, a reply in your own words appears here.")
         }
-        if (contacts?.none { it.enabled } == true) item {
-            Section("Switch on a contact") {
-                Text("MyTwin only drafts for people you switch on. They appear after they message you, or when you import a chat.")
-                TextButton({ onSetup(MainActivity.TAB_CONTACTS) }) { Text("Open contacts") }
-            }
-        } else if (drafts?.isEmpty() == true) item { Text("No drafts waiting.") }
+        items(drafts.orEmpty(), key = { it.draft.id }) { d -> DraftCard(d, Modifier.animateItem()) { onOpen(d.draft.id) } }
+    }
+}
 
-        items(drafts.orEmpty(), key = { it.draft.id }) { d ->
-            Card(Modifier.fillMaxWidth().clickable { onOpen(d.draft.id) }) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val urgent = if (d.draft.urgency == "high") ", urgent" else ""
-                    Text("${d.contactName} (${d.channel.label})$urgent", style = MaterialTheme.typography.titleMedium)
-                    Hint(d.draft.incoming.last().take(120))
-                    if (d.draft.status == DraftStatus.SCHEDULED) Text("Sending at ${graph.notifier.time(d.draft.sendAt ?: 0)}")
-                    if (d.draft.status == DraftStatus.FAILED) ErrorText(d.draft.error ?: "No draft")
-                    else Text(d.draft.reply, maxLines = 3, overflow = TextOverflow.Ellipsis)
+@Composable
+private fun SetupStep(done: Boolean, title: String, why: String, action: String, onOpen: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(12.dp)) {
+        if (done) Icon(Icons.Default.CheckCircle, "Done", Modifier.size(24.dp), c.primary)
+        else Box(Modifier.size(24.dp).border(2.dp, c.outline, CircleShape))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (done) c.onSurfaceVariant else c.onSurface)
+            if (!done) {
+                Hint(why)
+                FilledTonalButton(onOpen, Modifier.padding(top = 4.dp)) { Text(action) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DraftCard(d: DraftWithName, modifier: Modifier, onOpen: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val time = graph().notifier.time(d.draft.sendAt ?: 0)
+    Surface(onOpen, modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = c.card) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(d.contactName, Modifier.padding(end = 12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(d.contactName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ChannelTags(listOf(d.channel))
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Hint(ago(d.draft.incomingAt))
+                    if (d.draft.urgency == "high") Pill("Urgent", c.errorContainer, c.onErrorContainer)
                 }
             }
+            TheirBubble(d.draft.incoming.last(), maxLines = 2)
+            if (d.draft.status == DraftStatus.FAILED) Note(d.draft.error ?: "No draft", NoteKind.PROBLEM)
+            else MyBubble(d.draft.reply, maxLines = 3)
+            if (d.draft.status == DraftStatus.SCHEDULED) SendingAt(time)
+            else if (d.draft.status == DraftStatus.READY && d.draft.needsInput) Pill("Needs a detail from you", c.tertiaryContainer, c.onTertiaryContainer)
         }
-        item { Text("") }
     }
 }
 
@@ -130,68 +170,81 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
     }
     var later by rememberSaveable(draftId) { mutableStateOf(false) }
 
-    Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Reply to ${d.contactName}", style = MaterialTheme.typography.headlineSmall)
-        Hint(d.channel.label)
-        d.draft.incoming.forEach { Card { Text(it, Modifier.padding(12.dp)) } }
-        if (d.draft.intent.isNotEmpty()) Hint("Intent: ${d.draft.intent}")
+    fun dismiss() { graph.scope.launch { graph.pipeline.dismiss(draftId) }; onClose() }
+    val status = d.draft.status
+    val gap = d.draft.hasGap(text)
 
-        when (d.draft.status) {
-            DraftStatus.SENT -> { Text("Sent: ${d.draft.finalText}"); return@Column }
-            DraftStatus.DISMISSED -> { Text("This draft is no longer needed."); return@Column }
-            DraftStatus.SCHEDULED -> {
-                Card(Modifier.fillMaxWidth()) { Text(d.draft.reply, Modifier.padding(12.dp)) }
-                Text("Sending at ${graph.notifier.time(d.draft.sendAt ?: 0)}")
-                notice?.let { Text(it) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy, onClick = { sendNow(d.draft.reply) }) { Text("Send now") }
-                    TextButton({ work({ graph.pipeline.unschedule(draftId) }) {} }, enabled = !busy) { Text("Change or cancel") }
-                }
-                return@Column
-            }
-            else -> Unit
-        }
+    Column(Modifier.fillMaxSize()) {
+        PersonHeader(d.contactName, listOf(d.channel), onClose)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        d.draft.error?.let { ErrorText(it) }
-        if (d.draft.status == DraftStatus.FAILED) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !busy, onClick = { work({ graph.pipeline.retry(draftId) }) {} }) { Text("Try again") }
-                TextButton({ graph.scope.launch { graph.pipeline.dismiss(draftId) }; onClose() }) { Text("Dismiss") }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { d.draft.incoming.forEach { TheirBubble(it) } }
+            if (d.draft.intent.isNotEmpty()) Hint("Intent: ${d.draft.intent}")
+
+            when (status) {
+                DraftStatus.SENT -> { MyBubble(d.draft.finalText.orEmpty()); Note("Sent.") }
+                DraftStatus.DISMISSED -> Note("This draft is no longer needed.")
+                DraftStatus.SCHEDULED -> {
+                    MyBubble(d.draft.reply)
+                    SendingAt(graph.notifier.time(d.draft.sendAt ?: 0))
+                }
+                DraftStatus.FAILED -> Note(d.draft.error ?: "No draft", NoteKind.PROBLEM)
+                DraftStatus.READY -> {
+                    d.draft.error?.let { Note(it, NoteKind.PROBLEM) }
+                    TextField(
+                        text, { text = it; notice = null }, Modifier.fillMaxWidth(), enabled = !busy,
+                        label = { Text("Your reply") }, shape = MyShape, colors = replyColors(),
+                    )
+                    if (d.draft.missingInfo.isNotEmpty()) Note("Fill in: ${d.draft.missingInfo.joinToString("; ")}", NoteKind.NEEDS_YOU)
+                    if (d.draft.lowConfidence) Hint("Low confidence: there isn't enough history with ${d.contactName} yet to match your tone.")
+                    if (d.draft.contextStale) Hint("Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies.")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ToneChips(!busy, before?.let { { undo(it) } }) { rewrite(it.with(request)) }
+                    }
+                    RequestField(request, { request = it }, !busy) { rewrite(request.trim()) }
+                    if (d.draft.alternatives.isNotEmpty()) {
+                        Text("Other ways to answer", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall)
+                        d.draft.alternatives.forEach { alt -> OptionBubble(alt, !busy) { text = alt } }
+                    }
+                }
             }
-            return@Column
         }
 
-        OutlinedTextField(text, { text = it; notice = null }, Modifier.fillMaxWidth(), enabled = !busy, label = { Text("Your reply") })
-        if (d.draft.missingInfo.isNotEmpty()) Text("Fill in: ${d.draft.missingInfo.joinToString("; ")}")
-        if (d.draft.lowConfidence) Hint("Low confidence: there isn't enough history with ${d.contactName} yet to match your tone.")
-        if (d.draft.contextStale) Hint("Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies.")
-
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ToneChips(!busy, before?.let { { undo(it) } }) { rewrite(it.with(request)) }
-        }
-        RequestField(request, { request = it }, !busy) { rewrite(request.trim()) }
-        if (d.draft.alternatives.isNotEmpty()) {
-            Text("Other ways to answer", style = MaterialTheme.typography.titleSmall)
-            d.draft.alternatives.forEach { alt ->
-                Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { text = alt }) { Text(alt, Modifier.padding(12.dp)) }
+        // Always in view, so sending never needs a scroll.
+        if (status != DraftStatus.SENT && status != DraftStatus.DISMISSED) Surface(color = MaterialTheme.colorScheme.card) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
+                notice?.let { Note(it, NoteKind.PROBLEM) }
+                if (status == DraftStatus.READY && gap) Hint("Replace the part in [brackets] to send.")
+                if (status == DraftStatus.READY && later && !gap) LaterChips(d, text, !busy && text.isNotBlank()) { at ->
+                    work({ graph.pipeline.schedule(draftId, text, at) }) { ok ->
+                        if (ok) onClose() else notice = "${d.channel.label} no longer accepts a reply from here, so it can't be sent later."
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    when (status) {
+                        DraftStatus.SCHEDULED -> {
+                            TextButton({ work({ graph.pipeline.unschedule(draftId) }) {} }, enabled = !busy) { Text("Change or cancel") }
+                            Spacer(Modifier.weight(1f))
+                            SendButton("Send now", !busy) { sendNow(d.draft.reply) }
+                        }
+                        DraftStatus.FAILED -> {
+                            TextButton(::dismiss) { Text("Dismiss") }
+                            Spacer(Modifier.weight(1f))
+                            Button(enabled = !busy, onClick = { work({ graph.pipeline.retry(draftId) }) {} }) { Text("Try again") }
+                        }
+                        else -> {
+                            val canSend = !busy && text.isNotBlank() && !gap
+                            TextButton(::dismiss) { Text("Dismiss") }
+                            Spacer(Modifier.weight(1f))
+                            LaterButton(canSend) { later = !later }
+                            SendButton("Send", canSend) { sendNow(text) }
+                        }
+                    }
+                }
             }
-        }
-        notice?.let { Text(it) }
-        val gap = d.draft.hasGap(text)
-        if (gap) Hint("Replace the part in [brackets] to send.")
-        if (later && !gap) LaterChips(d, text, !busy && text.isNotBlank()) { at ->
-            work({ graph.pipeline.schedule(draftId, text, at) }) { ok ->
-                if (ok) onClose() else notice = "${d.channel.label} no longer accepts a reply from here, so it can't be sent later."
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val canSend = !busy && text.isNotBlank() && !gap
-            Button(enabled = canSend, onClick = { sendNow(text) }) { Text("Send") }
-            TextButton({ later = !later }, enabled = canSend) { Text("Later") }
-            TextButton({ graph.scope.launch { graph.pipeline.dismiss(draftId) }; onClose() }) { Text("Dismiss") }
         }
     }
 }

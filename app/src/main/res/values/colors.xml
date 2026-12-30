@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown for a moment before the first screen is drawn. Same as the background in Theme.kt. -->
+    <color name="window">#F2F7F5</color>
+    <color name="brand">#0F5F57</color>
+</resources>

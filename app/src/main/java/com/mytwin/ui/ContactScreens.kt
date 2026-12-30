@@ -1,16 +1,20 @@
 package com.mytwin.ui
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -29,9 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mytwin.ai.AiException
-import com.mytwin.ai.ProviderId
 import com.mytwin.capture.Channel
 import com.mytwin.data.Contact
 import com.mytwin.history.LinkSuggester
@@ -42,27 +48,32 @@ fun ContactsScreen(onOpen: (Long) -> Unit) {
     val graph = graph()
     val contacts by remember(graph) { graph.db.contacts().watchContacts() }.collectAsState(null)
     val identities by remember(graph) { graph.db.contacts().watchIdentities() }.collectAsState(emptyList())
-    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
         item {
-            Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Contacts", style = MaterialTheme.typography.headlineSmall)
-                Hint("Until you switch someone on, their new messages are not stored and nothing about them goes to the AI.")
-                ImportButtons(null)
-                if (contacts?.isEmpty() == true) Text("Nobody yet. People appear here after they message you.")
+            Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ScreenTitle("Contacts", "Until you switch someone on, their new messages are not stored and nothing about them goes to the AI.")
+                Section("Import past chats") { ImportButtons(null) }
             }
         }
-        items(contacts.orEmpty(), key = Contact::id) { c ->
-            Row(Modifier.fillMaxWidth().clickable { onOpen(c.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (contacts?.isEmpty() == true) item { EmptyState(TwinIcons.People, "Nobody yet", "People appear here after they message you.") }
+        val all = contacts.orEmpty()
+        itemsIndexed(all, key = { _, c -> c.id }) { i, c ->
+            GroupRow(i, all.size, onClick = { onOpen(c.id) }) {
+                Avatar(c.name)
                 Column(Modifier.weight(1f)) {
-                    Text(c.name)
-                    Hint(identities.filter { it.contactId == c.id }.map { it.channel.label }.distinct().joinToString())
+                    Text(c.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ChannelTags(identities.filter { it.contactId == c.id }.map { it.channel }.distinct())
                 }
-                Switch(c.enabled, { on -> graph.scope.launch { graph.setContactEnabled(c.id, on) } })
+                Switch(
+                    c.enabled, { on -> graph.scope.launch { graph.setContactEnabled(c.id, on) } },
+                    Modifier.semantics { contentDescription = "Draft replies for ${c.name}" },
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImportButtons(contactId: Long?) {
     val context = LocalContext.current
@@ -73,9 +84,8 @@ private fun ImportButtons(contactId: Long?) {
             context.startActivity(ImportActivity.intent(context, uris, channel, contactId))
         }
     }
-    Text("Import past chats", style = MaterialTheme.typography.titleSmall)
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(Channel.WHATSAPP, Channel.MESSENGER, Channel.INSTAGRAM).forEach { TextButton({ help = it }) { Text(it.label) } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Channel.WHATSAPP, Channel.MESSENGER, Channel.INSTAGRAM).forEach { ActionChip(it.label, { help = it }, channel = it) }
     }
     help?.let { h ->
         AlertDialog(
@@ -114,56 +124,65 @@ fun ContactScreen(contactId: Long, onClose: () -> Unit) {
     val c = contact ?: return
     val own = identities.filter { it.contactId == contactId }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(c.name, style = MaterialTheme.typography.headlineSmall)
-        SwitchRow("Draft replies for ${c.name}", c.enabled) { on -> graph.scope.launch { graph.setContactEnabled(contactId, on) } }
-        Hint("$count messages stored on this phone.")
+    Column(Modifier.fillMaxSize()) {
+        PersonHeader(c.name, own.map { it.channel }.distinct(), onClose)
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 8.dp, 16.dp, 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Section("Drafting") {
+                SwitchRow("Draft replies for ${c.name}", c.enabled) { on -> graph.scope.launch { graph.setContactEnabled(contactId, on) } }
+                Hint("$count messages stored on this phone.")
+            }
 
-        Section("How you write to ${c.name}") {
-            SavedText(
-                c.styleProfile, "Written by the AI with the first draft, once there are enough messages. You can also write it yourself.",
-                actions = { TextButton(enabled = !busy && c.enabled && count > 0, onClick = {
-                    busy = true
-                    status = "Reading your messages..."
-                    scope.launch {
-                        status = try {
-                            own.forEach { graph.repo.syncSms(it) }
-                            graph.profiler.rebuild(c, graph.providers.active())
-                            "Profile updated."
-                        } catch (e: AiException) {
-                            e.message
+            Section("How you write to ${c.name}") {
+                SavedText(
+                    c.styleProfile, "Written by the AI with the first draft, once there are enough messages. You can also write it yourself.",
+                    actions = { TextButton(enabled = !busy && c.enabled && count > 0, onClick = {
+                        busy = true
+                        status = "Reading your messages..."
+                        scope.launch {
+                            status = try {
+                                own.forEach { graph.repo.syncSms(it) }
+                                graph.profiler.rebuild(c, graph.providers.active())
+                                "Profile updated."
+                            } catch (e: AiException) {
+                                e.message
+                            }
+                            busy = false
                         }
-                        busy = false
-                    }
-                }) { Text("Build from messages") } },
-            ) { text ->
-                graph.scope.launch { graph.db.contacts().setProfile(contactId, text, text != null, c.profileMessageCount) }
-                status = if (text != null) "Saved. MyTwin won't overwrite your version." else "Cleared. The AI will write a new one."
-            }
-            status?.let { Text(it) }
-        }
-
-        Section("Notes about ${c.name}") {
-            Hint("Facts the AI may use in replies to ${c.name}. They are sent to your AI provider with each of these drafts.")
-            SavedText(c.notes, "For example: my sister, lives in Pokhara, two kids.") { graph.scope.launch { graph.db.contacts().setNotes(contactId, it) } }
-        }
-
-        Section("Chats") {
-            own.forEach { i ->
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("${i.channel.label}: ${i.displayName}", Modifier.weight(1f))
-                    if (own.size > 1) TextButton({ graph.scope.launch { graph.repo.unlink(i.id) } }) { Text("Separate") }
+                    }) { Text("Build from messages") } },
+                ) { text ->
+                    graph.scope.launch { graph.db.contacts().setProfile(contactId, text, text != null, c.profileMessageCount) }
+                    status = if (text != null) "Saved. MyTwin won't overwrite your version." else "Cleared. The AI will write a new one."
                 }
+                status?.let { Note(it) }
             }
-            val others = everyone.filter { it.id != contactId }
-            others.firstOrNull { LinkSuggester.mayBeSame(it.name, c.name) }?.let { s ->
-                val where = identities.filter { it.contactId == s.id }.joinToString { it.channel.label }
-                TextButton({ linkTo = s }) { Text("Is this also ${s.name} on $where?") }
+
+            Section("Notes about ${c.name}") {
+                Hint("Facts the AI may use in replies to ${c.name}. They are sent to your AI provider with each of these drafts.")
+                SavedText(c.notes, "For example: my sister, lives in Pokhara, two kids.") { graph.scope.launch { graph.db.contacts().setNotes(contactId, it) } }
             }
-            if (others.isNotEmpty()) TextButton({ linking = true }) { Text("Link another contact") }
-            ImportButtons(contactId)
+
+            Section("Chats") {
+                own.forEach { i ->
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        ChannelDot(i.channel, Modifier.padding(end = 10.dp))
+                        Text("${i.channel.label}: ${i.displayName}", Modifier.weight(1f).padding(vertical = 4.dp))
+                        if (own.size > 1) TextButton({ graph.scope.launch { graph.repo.unlink(i.id) } }) { Text("Separate") }
+                    }
+                }
+                val others = everyone.filter { it.id != contactId }
+                others.firstOrNull { LinkSuggester.mayBeSame(it.name, c.name) }?.let { s ->
+                    val where = identities.filter { it.contactId == s.id }.joinToString { it.channel.label }
+                    TextButton({ linkTo = s }) { Text("Is this also ${s.name} on $where?") }
+                }
+                if (others.isNotEmpty()) TextButton({ linking = true }) { Text("Link another contact") }
+                Text("Import past chats", style = MaterialTheme.typography.titleSmall)
+                ImportButtons(contactId)
+            }
+            TextButton({ deleting = true }) { Text("Delete ${c.name} and all stored messages", color = MaterialTheme.colorScheme.error) }
         }
-        TextButton({ deleting = true }) { Text("Delete ${c.name} and all stored messages", color = MaterialTheme.colorScheme.error) }
     }
 
     if (linking) AlertDialog(
@@ -172,7 +191,13 @@ fun ContactScreen(contactId: Long, onClose: () -> Unit) {
         text = {
             LazyColumn {
                 items(everyone.filter { it.id != contactId }) { o ->
-                    Text(o.name, Modifier.fillMaxWidth().clickable { linking = false; linkTo = o }.padding(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clickable { linking = false; linkTo = o }.padding(vertical = 8.dp),
+                        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                    ) {
+                        Avatar(o.name, size = 36.dp)
+                        Text(o.name)
+                    }
                 }
             }
         },

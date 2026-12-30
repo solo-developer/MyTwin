@@ -12,10 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -96,8 +93,8 @@ class MainActivity : ComponentActivity() {
         const val TAB_AI = 2
         const val TAB_SETUP = 3
         private val TABS: List<Pair<String, ImageVector>> = listOf(
-            "Drafts" to Icons.Default.Email, "Contacts" to Icons.Default.Person,
-            "AI" to Icons.Default.Star, "Setup" to Icons.Default.Settings,
+            "Drafts" to TwinIcons.Chats, "Contacts" to TwinIcons.People,
+            "AI" to TwinIcons.Spark, "Setup" to Icons.Default.Settings,
         )
     }
 }

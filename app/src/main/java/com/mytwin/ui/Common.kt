@@ -3,7 +3,6 @@ package com.mytwin.ui
 import android.app.TimePickerDialog
 import android.content.Context
 import android.text.format.DateFormat
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,17 +15,13 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,9 +30,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -49,33 +45,14 @@ import com.mytwin.draft.ReplyTiming
 import java.time.LocalTime
 import java.time.ZonedDateTime
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF1F5C57), onPrimary = Color.White,
-    primaryContainer = Color(0xFFCDE8E3), onPrimaryContainer = Color(0xFF06201D),
-    secondaryContainer = Color(0xFFD6E5E2), onSecondaryContainer = Color(0xFF12201E),
-    background = Color(0xFFF7FAF9), surface = Color(0xFFF7FAF9), surfaceContainerHighest = Color(0xFFE6EEEC),
-    surfaceContainer = Color(0xFFECF2F0),
-)
-private val Dark = darkColorScheme(
-    primary = Color(0xFF9FD8CF), onPrimary = Color(0xFF06302C),
-    primaryContainer = Color(0xFF1F4A46), onPrimaryContainer = Color(0xFFCDE8E3),
-    secondaryContainer = Color(0xFF2C3F3C), onSecondaryContainer = Color(0xFFD6E5E2),
-    background = Color(0xFF101514), surface = Color(0xFF101514), surfaceContainerHighest = Color(0xFF222B29),
-    surfaceContainer = Color(0xFF1A2220),
-)
-
-@Composable
-fun MyTwinTheme(content: @Composable () -> Unit) =
-    MaterialTheme(if (isSystemInDarkTheme()) Dark else Light, content = content)
-
 @Composable
 fun graph(): AppGraph = (LocalContext.current.applicationContext as MyTwinApp).graph
 
 @Composable
 fun Section(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+    Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.card) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             content()
         }
     }
@@ -110,17 +87,14 @@ fun RequestField(value: String, onChange: (String) -> Unit, enabled: Boolean, on
     trailingIcon = { TextButton(onSubmit, enabled = enabled && value.isNotBlank()) { Text("Rewrite") } },
     keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Go),
     keyboardActions = KeyboardActions(onGo = { if (value.isNotBlank()) onSubmit() }),
-    singleLine = true,
+    singleLine = true, shape = MaterialTheme.shapes.medium,
 )
 
 /** One tap rewrites the draft in another tone. Undo shows only after a rewrite. */
 @Composable
 fun ToneChips(enabled: Boolean, onUndo: (() -> Unit)?, onTone: (Tone) -> Unit) {
-    if (onUndo != null) AssistChip(
-        onUndo, { Text("Undo") }, enabled = enabled,
-        colors = AssistChipDefaults.assistChipColors(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer),
-    )
-    Tone.entries.forEach { tone -> AssistChip({ onTone(tone) }, { Text(tone.label) }, enabled = enabled) }
+    if (onUndo != null) ActionChip("Undo", onUndo, enabled, TwinIcons.Undo, strong = true)
+    Tone.entries.forEach { tone -> ActionChip(tone.label, { onTone(tone) }, enabled) }
 }
 
 /** One tap picks when the reply goes out. [onPick] gets the time to send at. */
@@ -132,13 +106,13 @@ fun LaterChips(d: DraftWithName, reply: String, enabled: Boolean, onPick: (Long)
     val usual by produceState<Long?>(null, d.contactId) { value = pipeline.usualGap(d.contactId) }
     val suggested = ReplyTiming.suggest(usual, reply, System.currentTimeMillis() - d.draft.incomingAt)
     fun wait(ms: Long) = onPick(System.currentTimeMillis() + ms)
-    Column {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip({ wait(suggested) }, { Text("~${ReplyTiming.label(suggested)}${if (usual != null) " (usual)" else ""}") }, enabled = enabled)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionChip("~${ReplyTiming.label(suggested)}${if (usual != null) " (usual)" else ""}", { wait(suggested) }, enabled, TwinIcons.Clock, strong = true)
             listOf(30_000L, 10 * 60_000L, 60 * 60_000L).filter { it != suggested }.forEach { ms ->
-                AssistChip({ wait(ms) }, { Text(ReplyTiming.label(ms)) }, enabled = enabled)
+                ActionChip(ReplyTiming.label(ms), { wait(ms) }, enabled)
             }
-            AssistChip({ pickTime(context, onPick) }, { Text("Pick a time") }, enabled = enabled)
+            ActionChip("Pick a time", { pickTime(context, onPick) }, enabled)
         }
         Hint("After a long wait, ${d.channel.label} may no longer accept it. MyTwin tells you if so.")
     }
@@ -161,7 +135,7 @@ private fun pickTime(context: Context, onPick: (Long) -> Unit) {
 @Composable
 fun SavedText(saved: String?, placeholder: String, actions: @Composable () -> Unit = {}, onSave: (String?) -> Unit) {
     var text by rememberSaveable(saved) { mutableStateOf(saved.orEmpty()) }
-    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text(placeholder) })
+    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text(placeholder) }, shape = MaterialTheme.shapes.medium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (text.trim() != saved.orEmpty()) Button({ onSave(text.trim().ifEmpty { null }) }) { Text("Save") }
         actions()

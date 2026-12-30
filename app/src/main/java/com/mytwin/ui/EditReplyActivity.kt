@@ -6,7 +6,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,14 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -146,18 +143,21 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
     ) {
         Surface(
             Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } },
-            shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface,
+            shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.card,
         ) {
             Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                    Text("Reply to ${d.contactName} (${d.channel.label})", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        d.draft.incoming.last(), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(d.contactName, Modifier.padding(end = 10.dp), 36.dp)
+                        Column {
+                            Text("Reply to ${d.contactName}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            ChannelTags(listOf(d.channel))
+                        }
+                    }
+                    TheirBubble(d.draft.incoming.last(), maxLines = 2)
+                    TextField(
                         reply, { reply = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                        enabled = !busy, label = { Text("Your reply") }, maxLines = 5,
+                        enabled = !busy, label = { Text("Your reply") }, maxLines = 5, shape = MyShape, colors = replyColors(),
                     )
                     LaunchedEffect(Unit) { focus.requestFocus() }
                     if (open) {
@@ -168,8 +168,8 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                         RequestField(request, { request = it }, !busy) { rewrite(request.trim()) }
                     }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    d.draft.error?.let { ErrorText(it) }
-                    if (d.draft.missingInfo.isNotEmpty()) Text("Fill in: ${d.draft.missingInfo.joinToString("; ")}")
+                    d.draft.error?.let { Note(it, NoteKind.PROBLEM) }
+                    if (d.draft.missingInfo.isNotEmpty()) Note("Fill in: ${d.draft.missingInfo.joinToString("; ")}", NoteKind.NEEDS_YOU)
                     if (gap) Hint("Replace the part in [brackets] to send.")
                     if (open && d.draft.finalText != null && d.draft.error == null) {
                         Hint("This reply is no longer scheduled. Send it, or pick a new time.")
@@ -179,16 +179,14 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                         Hint("This chat has moved on: a newer message arrived, or it was already answered.")
                     }
                     (listOf(d.draft.text) + d.draft.alternatives).filter { it != picked }.distinct().forEach { other ->
-                        Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { picked = other; reply = atEnd(other) }) {
-                            Text(other, Modifier.padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+                        OptionBubble(other, !busy, maxLines = 2) { picked = other; reply = atEnd(other) }
                     }
                 }
                 if (later && open && !gap) LaterChips(d, reply.text.trim(), !busy && reply.text.isNotBlank(), ::sendLater)
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) {
                     TextButton(onClose) { Text("Cancel") }
-                    if (open) TextButton({ later = !later }, enabled = !busy && !gap && reply.text.isNotBlank()) { Text("Later") }
-                    Button(enabled = !busy && !sent && !gap && reply.text.isNotBlank(), onClick = {
+                    if (open) LaterButton(!busy && !gap && reply.text.isNotBlank()) { later = !later }
+                    SendButton("Send", !busy && !sent && !gap && reply.text.isNotBlank()) {
                         busy = true
                         scope.launch {
                             val text = reply.text.trim()
@@ -197,7 +195,7 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                             }
                             onClose()
                         }
-                    }) { Text("Send") }
+                    }
                 }
             }
         }
