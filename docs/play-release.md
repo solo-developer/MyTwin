@@ -15,7 +15,7 @@ The differences are in `app/src/personal/` and `app/src/play/`, mainly in each `
 
 ## Before the first upload
 
-1. **Settle the app ID.** It is `com.mytwin.app` in `app/build.gradle.kts`, and can never change after the first upload. Whether it is still free on Google Play has not been checked.
+1. **Check that the app ID is free.** It is `com.mytwin.app`, and can never change after the first upload. Play Console says so when you upload if another app already has it.
 2. **Create an upload key** and keep a copy somewhere safe, outside this project:
 
    ```sh
