@@ -1,5 +1,6 @@
 package com.mytwin.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -16,9 +17,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,32 +42,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mytwin.ai.AiException
 import com.mytwin.capture.Channel
 import com.mytwin.data.Contact
+import com.mytwin.data.ContactSearch
 import com.mytwin.history.LinkSuggester
 import kotlinx.coroutines.launch
 
 @Composable
-fun ContactsScreen(onOpen: (Long) -> Unit) {
+fun ContactsScreen(search: String, onSearch: (String) -> Unit, onOpen: (Long) -> Unit) {
     val graph = graph()
     val contacts by remember(graph) { graph.db.contacts().watchContacts() }.collectAsState(null)
     val identities by remember(graph) { graph.db.contacts().watchIdentities() }.collectAsState(emptyList())
+    val everyone = contacts.orEmpty()
+    val shown = remember(everyone, identities, search) {
+        val names = identities.groupBy({ it.contactId }, { it.displayName })
+        val query = ContactSearch(search)
+        everyone.filter { query.matches(names[it.id].orEmpty() + it.name) }
+    }
+    BackHandler(search.isNotEmpty()) { onSearch("") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
         item {
             Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ScreenTitle("Contacts", "Until you switch someone on, their new messages are not stored and nothing about them goes to the AI.")
-                Section("Import past chats") { ImportButtons(null) }
+                // Out of the way while searching, so that results fit above the keyboard.
+                if (search.isBlank()) Section("Import past chats") { ImportButtons(null) }
             }
         }
         if (contacts?.isEmpty() == true) item { EmptyState(TwinIcons.People, "Nobody yet", "People appear here after they message you.") }
-        val all = contacts.orEmpty()
-        itemsIndexed(all, key = { _, c -> c.id }) { i, c ->
-            GroupRow(i, all.size, onClick = { onOpen(c.id) }) {
+        if (everyone.isNotEmpty()) item(key = "search") { SearchField(search, onSearch) }
+        if (everyone.isNotEmpty() && shown.isEmpty()) {
+            item { EmptyState(Icons.Default.Search, "No match", "Nobody here has a name or number like \"${search.trim()}\".") }
+        }
+        itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
+            GroupRow(i, shown.size, onClick = { onOpen(c.id) }) {
                 Avatar(c.name)
                 Column(Modifier.weight(1f)) {
                     Text(c.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -71,6 +94,20 @@ fun ContactsScreen(onOpen: (Long) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun SearchField(value: String, onChange: (String) -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        placeholder = { Text("Search by name or number") },
+        leadingIcon = { Icon(Icons.Default.Search, null) },
+        trailingIcon = if (value.isEmpty()) null else ({ IconButton({ onChange("") }) { Icon(Icons.Default.Clear, "Clear search") } }),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        singleLine = true, shape = MaterialTheme.shapes.medium,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

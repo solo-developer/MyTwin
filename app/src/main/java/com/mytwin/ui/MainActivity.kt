@@ -41,6 +41,8 @@ class MainActivity : ComponentActivity() {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 var draftId by rememberSaveable { mutableStateOf<Long?>(null) }
                 var contactId by rememberSaveable { mutableStateOf<Long?>(null) }
+                /** Kept here so that it is still there after looking at someone. */
+                var contactSearch by rememberSaveable { mutableStateOf("") }
                 /** 0 for a new note. */
                 var awayId by rememberSaveable { mutableStateOf<Long?>(null) }
                 var privacy by rememberSaveable { mutableStateOf(false) }
@@ -62,7 +64,7 @@ class MainActivity : ComponentActivity() {
                             TABS.forEachIndexed { i, (label, icon) ->
                                 NavigationBarItem(
                                     selected = tab == i,
-                                    onClick = { tab = i; draftId = null; contactId = null; awayId = null; privacy = false },
+                                    onClick = { tab = i; draftId = null; contactId = null; contactSearch = ""; awayId = null; privacy = false },
                                     icon = { Icon(icon, null) },
                                     label = { Text(label) },
                                 )
@@ -81,7 +83,7 @@ class MainActivity : ComponentActivity() {
                             away != null -> AwayScreen(away) { awayId = null }
                             privacy -> PrivacyScreen(onBack = { privacy = false })
                             tab == 0 -> DraftsScreen(onOpen = { draftId = it }, onAway = { awayId = it }, onSetup = { tab = it })
-                            tab == 1 -> ContactsScreen { contactId = it }
+                            tab == 1 -> ContactsScreen(contactSearch, { contactSearch = it }) { contactId = it }
                             tab == 2 -> AiScreen()
                             else -> SetupScreen(onPrivacy = { privacy = true })
                         }
