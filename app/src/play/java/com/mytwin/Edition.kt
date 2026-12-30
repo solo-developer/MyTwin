@@ -22,6 +22,9 @@ object Edition {
     /** Whether the user can allow exact alarms. */
     val asksForExactTiming = true
 
+    /** Whether an away note may send replies without a tap. Chat apps forbid it, and Google Play could object. */
+    const val canAutoSend = false
+
     const val BATTERY_WHY = "Some phones stop apps to save battery. Find MyTwin in the list and allow it."
 
     @Suppress("UNUSED_PARAMETER") // The personal edition needs it.

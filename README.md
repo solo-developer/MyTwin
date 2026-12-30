@@ -2,7 +2,7 @@
 
 An Android app that drafts replies to your messages in your own tone, matched to how you write to each person.
 
-When someone you have switched on messages you, MyTwin reads the notification, asks the AI provider you chose for a draft, and shows it as a pop-up notification. You send it now or later, edit it, or swipe it away. **Nothing is ever sent without your tap**, either now or at a time you pick.
+When someone you have switched on messages you, MyTwin reads the notification, asks the AI provider you chose for a draft, and shows it as a pop-up notification. You send it now or later, edit it, or swipe it away. **Nothing is sent without your tap**, either now or at a time you pick, unless you switch on an [away note](#away-notes) that you set to send by itself.
 
 There is no MyTwin server, and you bring your own AI provider.
 
@@ -44,9 +44,29 @@ A timed reply sends exactly the text you approved, once. MyTwin holds it and ask
 - you opened the chat and MyTwin can't see whether you answered,
 - it is more than 10 minutes late, for example because the phone was off.
 
+It also asks you first if the reply was written while an away note was on that has ended since.
+
 It is cancelled if you already answered, or if you switched off the contact or platform.
 
 Replies go out through the chat app's own notification. Seconds or minutes should usually work. After hours, a restart, or opening the chat, the chat app may no longer accept one. MyTwin then tells you and offers to copy the text.
+
+## Away notes
+
+For hours when you can't keep in touch, such as college or work. Save a note once, then switch it on at the top of **Drafts** when you need it. It ends by itself at its end time, or earlier with **Turn off**. While it is on, replies to everyone you have switched on can mention it.
+
+Each note says what MyTwin does when someone writes:
+
+| Setting | What happens |
+|---|---|
+| Draft only | The draft mentions the note. You tap Send |
+| Sends my text | Each person gets your own text once, word for word. The AI's draft waits for your tap |
+| Sends AI replies | The AI's reply goes out without you reading it, at most 5 per person |
+
+With **Sends AI replies**, people get your own text instead, once, when the reply has a gap, the message is urgent, there is little history with them, the AI fails, or 5 replies have gone out. Your private notes are not given to the AI for these replies. Each one leaves a silent notification showing what was sent.
+
+Nothing goes out by itself if you opened or answered the chat, or for messages from before you switched the note on. The phone has to be on and online.
+
+**WhatsApp's terms forbid automatic messages**, so your account could be restricted. The Play edition has **Draft only**.
 
 ## Set it up
 
@@ -94,7 +114,7 @@ DeepSeek's privacy policy says it stores data in China and may use it to train i
 The app says this on its first launch, and again under **Setup > Where your messages go**. If you change what is stored or sent, update `PrivacyScreen.kt`, `docs/privacy-policy.md` and this section too.
 
 - Everyone is off by default. Until you switch someone on, MyTwin keeps their name, the app they used and when they wrote, but not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
-- For people you switch on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
+- For people you switch on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for, and so does your away note while it is on. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
 - MyTwin also uses Android's exact alarm and start-after-restart permissions, only for timed replies. Android grants both without asking.
 - Messages, drafts and notes stay in the app's private storage and are excluded from Android backups. API keys are also encrypted with the Android Keystore.
 - Messages that look like one-time codes are skipped. The check matches common English wording, so it can miss some.

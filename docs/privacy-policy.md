@@ -30,7 +30,7 @@ For people you switch on, MyTwin sends the provider you chose:
 - their name and new messages
 - your recent conversation with them
 - samples of your past messages, and drafts you changed
-- your notes about them and about yourself
+- your notes about them and about yourself, and your away note while it is on
 
 This happens only after you choose a provider and agree. You can choose Anthropic, OpenAI, Google, DeepSeek, xAI or a server you enter yourself, and you use your own account with them. Their privacy policy says how long they keep this data and what they use it for. Connections are encrypted, except to a server on your own home network if you enter an address starting with http.
 

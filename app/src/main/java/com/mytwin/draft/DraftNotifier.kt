@@ -6,8 +6,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import com.mytwin.Edition
 import com.mytwin.R
 import com.mytwin.capture.Channel
+import com.mytwin.data.Away
+import com.mytwin.data.AwayMode
 import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
 import com.mytwin.ui.EditReplyActivity
@@ -23,6 +26,49 @@ class DraftNotifier(private val context: Context) {
         )
         manager.createNotificationChannel(
             NotificationChannel(PROBLEMS, "Draft problems", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        manager.createNotificationChannel(NotificationChannel(AWAY, "Away note is on", NotificationManager.IMPORTANCE_LOW))
+        if (Edition.canAutoSend) manager.createNotificationChannel(NotificationChannel(SENT, "Replies sent for you", NotificationManager.IMPORTANCE_LOW))
+    }
+
+    /** Says that a note is on, so that it isn't forgotten, and lets the user switch it off. */
+    fun showAway(away: Away?) {
+        val left = (away?.until ?: 0) - System.currentTimeMillis()
+        if (away == null || left <= 0) return manager.cancel(AWAY, 0)
+        val off = PendingIntent.getBroadcast(
+            context, 0, Intent(context, DraftActionReceiver::class.java).setAction(DraftActionReceiver.AWAY_OFF),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val drafts = PendingIntent.getActivity(
+            context, -1, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val what = when (away.note.activeMode) {
+            AwayMode.DRAFT -> "Drafts mention it. Nothing is sent without your tap."
+            AwayMode.SEND_TEXT -> "Your text is sent once to each person who writes."
+            AwayMode.SEND_AI -> "The AI answers by itself."
+        }
+        manager.notify(
+            AWAY, 0,
+            NotificationCompat.Builder(context, AWAY).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("${away.note.name} is on until ${time(away.until)}").setContentText(what)
+                .setContentIntent(drafts).setOngoing(true).setSilent(true).setTimeoutAfter(left)
+                .setGroup(AWAY).addAction(0, "Turn off", off).build(),
+        )
+    }
+
+    /** The only sign of a reply that nobody read before it went out. */
+    fun showSentForYou(draft: Draft, contactName: String) {
+        val body = draft.incoming.joinToString("\n") + "\n\nYou: ${draft.text}"
+        manager.notify(
+            TAG, draft.id.toInt(),
+            NotificationCompat.Builder(context, SENT).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Sent to $contactName for you").setContentText("You: ${draft.text}")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(open(draft.id)).setAutoCancel(true).setSilent(true).setGroup("draft-${draft.id}")
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(NotificationCompat.Builder(context, SENT).setSmallIcon(R.drawable.ic_notification).setContentTitle("Reply sent for you").build())
+                .build(),
         )
     }
 
@@ -125,5 +171,7 @@ class DraftNotifier(private val context: Context) {
         const val READY = "drafts_popup"
         const val PROBLEMS = "drafts"
         const val TAG = "draft"
+        const val AWAY = "away"
+        const val SENT = "sent_for_you"
     }
 }

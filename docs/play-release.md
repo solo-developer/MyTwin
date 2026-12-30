@@ -64,9 +64,9 @@ Upload `app/build/outputs/bundle/playRelease/app-play-release.aab`. The build st
 
 ## Known risks
 
-- WhatsApp's terms forbid auto-messaging, and in 2018 it sent legal letters to apps that replied through notifications. MyTwin needs a tap for every reply, but WhatsApp or Google could still object.
+- WhatsApp's terms forbid auto-messaging, and in 2018 it sent legal letters to apps that replied through notifications. The Play edition needs a tap for every reply, but WhatsApp or Google could still object.
 - Google plans limits on access to devices on the home network from August 2027. That may affect custom servers.
 
 ## Keep it publishable
 
-Google checks what an app contains, not only what is switched on. Don't move anything from `app/src/personal/` into the shared code. A device test, `onlyDeclaresWhatTheEditionMayUse`, fails if a restricted permission or the accessibility service gets in.
+Google checks what an app contains, not only what is switched on. Don't move anything from `app/src/personal/` into the shared code, and keep `Edition.canAutoSend` false in `app/src/play/`: away notes must not send by themselves there. A device test, `onlyDeclaresWhatTheEditionMayUse`, fails if a restricted permission or the accessibility service gets in.

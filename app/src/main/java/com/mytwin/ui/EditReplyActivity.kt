@@ -169,6 +169,7 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                     }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     d.draft.error?.let { Note(it, NoteKind.PROBLEM) }
+                    if (open) AwayEndedNote(d.draft)
                     if (d.draft.missingInfo.isNotEmpty()) Note("Fill in: ${d.draft.missingInfo.joinToString("; ")}", NoteKind.NEEDS_YOU)
                     if (gap) Hint("Replace the part in [brackets] to send.")
                     if (open && d.draft.finalText != null && d.draft.error == null) {

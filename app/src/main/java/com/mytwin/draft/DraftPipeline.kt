@@ -2,6 +2,7 @@ package com.mytwin.draft
 
 import com.mytwin.ai.AiException
 import com.mytwin.ai.AiProvider
+import com.mytwin.ai.AwayContext
 import com.mytwin.ai.DraftContext
 import com.mytwin.ai.EditExample
 import com.mytwin.ai.PromptBuilder
@@ -14,6 +15,9 @@ import com.mytwin.capture.IncomingChat
 import com.mytwin.capture.MessageListenerService
 import com.mytwin.capture.ReplySender
 import com.mytwin.data.AppDatabase
+import com.mytwin.data.AutoReply
+import com.mytwin.data.Away
+import com.mytwin.data.AwayMode
 import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
 import com.mytwin.data.Identity
@@ -22,16 +26,21 @@ import com.mytwin.screen.ScreenChat
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 
-/** From an incoming message to a draft. Nothing here ever sends without a call to [send]. */
+/**
+ * From an incoming message to a draft. Nothing is sent without a tap, with one exception: while an
+ * away note is on that the user set to send by itself. Only [autoSendLocked] does that.
+ */
 class DraftPipeline(
     private val context: Context,
     private val db: AppDatabase,
@@ -41,6 +50,8 @@ class DraftPipeline(
     private val scope: CoroutineScope,
     private val provider: () -> AiProvider,
     private val aboutMe: () -> String?,
+    /** The away note that is on right now, if any. */
+    private val away: () -> Away?,
     private val sendLater: SendLater,
     private val isOn: (Channel) -> Boolean,
     private val waitMs: Long = 5_000,
@@ -71,7 +82,7 @@ class DraftPipeline(
         val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             // People often send several messages in a row.
             delay(waitMs)
-            createDraft(identity.id, chat.key, chat.packageName, unanswered, incomingAt)
+            createDraft(identity, chat, unanswered, incomingAt)
         }
         pending.put(identity.id, job)?.cancel()
         job.start()
@@ -100,44 +111,103 @@ class DraftPipeline(
         }
     }
 
-    private suspend fun createDraft(identityId: Long, chatKey: String, packageName: String, incoming: List<String>, incomingAt: Long) {
+    private suspend fun createDraft(identity: Identity, chat: IncomingChat, incoming: List<String>, incomingAt: Long) {
+        // Messages from before the note was switched on were not written to someone who is away.
+        val now = away()?.takeIf { incomingAt >= it.since && it.note.activeMode != AwayMode.DRAFT }
+        val approved = db.drafts().open(identity.id).firstNotNullOfOrNull { it.finalText }
+        /** Set when the AI's reply may go out by itself. */
+        val unseen = now?.takeIf { it.note.activeMode == AwayMode.SEND_AI && approved == null && mayAnswerAlone(identity, it) }
+        // At once: nobody should wait for an AI that may be slow or fail.
+        if (now != null && unseen == null) changing.withLock { withContext(NonCancellable) { autoSendLocked(identity.id, chat.key, now) } }
+
+        repo.syncSms(identity)
         val base = Draft(
-            identityId = identityId, chatKey = chatKey, packageName = packageName,
-            incoming = incoming, incomingAt = incomingAt, createdAt = System.currentTimeMillis(),
+            identityId = identity.id, chatKey = chat.key, packageName = chat.packageName,
+            incoming = repo.withUnanswered(identity.id, incoming), incomingAt = incomingAt, createdAt = System.currentTimeMillis(),
         )
-        val approved = db.drafts().open(identityId).firstNotNullOfOrNull { it.finalText }
-        val draft = generate(base, unsent = approved) ?: return
-        changing.withLock {
-            // Again, because one may have been scheduled while the AI was working.
-            val held = db.drafts().open(identityId).firstOrNull { it.finalText != null }
-            if (draft.status == DraftStatus.FAILED && held != null) {
-                val kept = held.copy(incoming = draft.incoming, incomingAt = draft.incomingAt)
-                holdLocked(kept, "A new message came in, and there is no new draft: ${draft.error}", alert = true)
-                return
-            }
-            closeOpenLocked(identityId)
-            val offered = (listOfNotNull(held?.finalText) + draft.alternatives).filter { it != draft.text }.distinct()
-            val id = db.drafts().insert(draft.copy(alternatives = offered))
-            notifyFor(draft.copy(id = id, alternatives = offered))
+        val draft = generate(base, unsent = approved, unseen = unseen != null) ?: return
+        // From here a newer message must not stop this halfway.
+        changing.withLock { withContext(NonCancellable) { saveNewLocked(draft, chat, unseen) } }
+    }
+
+    private suspend fun saveNewLocked(draft: Draft, chat: IncomingChat, unseen: Away?) {
+        val identityId = draft.identityId
+        // Again, because one may have been scheduled while the AI was working.
+        val held = db.drafts().open(identityId).firstOrNull { it.finalText != null }
+        if (draft.status == DraftStatus.FAILED && held != null) {
+            val kept = held.copy(incoming = draft.incoming, incomingAt = draft.incomingAt)
+            holdLocked(kept, "A new message came in, and there is no new draft: ${draft.error}", alert = true)
+            if (unseen != null) autoSendLocked(identityId, chat.key, unseen)
+            return
         }
+        closeOpenLocked(identityId)
+        val offered = (listOfNotNull(held?.finalText) + draft.alternatives).filter { it != draft.text }.distinct()
+        val new = draft.copy(alternatives = offered)
+        val saved = new.copy(id = db.drafts().insert(new))
+        if (unseen != null) {
+            val mayGo = held == null && !saved.needsChecking
+            if (mayGo && autoSendLocked(identityId, chat.key, unseen, saved, chat.messages.last().timestamp)) return
+            autoSendLocked(identityId, chat.key, unseen)
+        }
+        notifyFor(saved)
+    }
+
+    /** A cap, so that two phones answering by themselves can't go on forever. */
+    private suspend fun mayAnswerAlone(identity: Identity, now: Away): Boolean =
+        db.autoReplies().count(identity.contactId, isAnswer = true, now.since) < MAX_ANSWERS &&
+            db.messages().ownCount(identity.contactId) >= StyleProfiler.MIN_OWN
+
+    /**
+     * Sends without a tap, which the user allowed by switching on a note that says so: [answer], or
+     * the user's own text if that is null. Checks everything again, because the AI takes seconds.
+     * Returns false if nothing was sent.
+     */
+    private suspend fun autoSendLocked(identityId: Long, chatKey: String, started: Away, answer: Draft? = null, newestAt: Long = 0): Boolean {
+        val now = away()?.takeIf { it.since == started.since } ?: return false
+        val mode = now.note.activeMode
+        if (mode == AwayMode.DRAFT || (answer != null && mode != AwayMode.SEND_AI)) return false
+
+        repo.syncSms(db.contacts().identity(identityId) ?: return false)
+        val identity = db.contacts().identity(identityId) ?: return false
+        val contact = db.contacts().contact(identity.contactId)?.takeIf { it.enabled } ?: return false
+        if (!isOn(identity.channel) || repo.isAnswered(identityId) || CaptureStore.openedAt(chatKey) != null) return false
+        // An answer must fit the newest message. The user's own text fits any, but once is enough.
+        if (answer != null && (CaptureStore.newestAt(chatKey) ?: 0) > newestAt) return false
+        if (answer == null && db.autoReplies().count(contact.id, isAnswer = false, now.since) > 0) return false
+
+        val text = answer?.text ?: now.note.ownText.trim()
+        // Before sending, so that a crash in between can never send it twice.
+        val id = db.autoReplies().insert(AutoReply(identityId = identityId, text = text, sentAt = System.currentTimeMillis(), isAnswer = answer != null))
+        if (!ReplySender.send(context, chatKey, text)) {
+            db.autoReplies().delete(id)
+            return false
+        }
+        if (answer == null) repo.recordSent(identityId, text, automatic = true)
+        else {
+            markSentLocked(answer, text, automatic = true)
+            notifier.showSentForYou(answer, contact.name)
+        }
+        return true
     }
 
     /**
      * Returns null when no draft is wanted any more. Provider errors become a FAILED draft.
-     * With a [request], rewrites [previous] the way the user asked.
+     * With a [request], rewrites [previous] the way the user asked. [unseen]: it may be sent without the user reading it.
      */
-    private suspend fun generate(draft: Draft, request: String? = null, previous: String = draft.reply, unsent: String? = null): Draft? {
+    private suspend fun generate(draft: Draft, request: String? = null, previous: String = draft.reply, unsent: String? = null, unseen: Boolean = false): Draft? {
         var identity = db.contacts().identity(draft.identityId) ?: return null
         repo.syncSms(identity)
         identity = db.contacts().identity(draft.identityId) ?: return null
         val contact = db.contacts().contact(identity.contactId)?.takeIf { it.enabled } ?: return null
         if (request == null && repo.isAnswered(identity.id)) return null
 
+        val away = away()
         return try {
             val ai = provider()
             val style = profiler.styleFor(contact, ai)
             val history = db.messages().newestForContact(contact.id, 500)
-            val own = history.filter { it.message.fromMe }.map { it.message.text }
+            val byHand = db.messages().writtenByHand(contact.id, 500)
+            val own = byHand.filter { it.message.fromMe }.map { it.message.text }
             val habits = WritingHabits.of(if (own.size >= StyleProfiler.MIN_OWN) own else db.messages().ownTexts(200))
             fun natural(text: String) = if (habits?.usesLongDashes == true) text else WritingHabits.withoutLongDashes(text)
             val reply = ai.draftReply(
@@ -148,7 +218,7 @@ class DraftPipeline(
                         channel = identity.channel.label,
                         styleProfile = style.profile,
                         profileIsGeneral = style.isGeneral,
-                        examples = StyleProfiler.pickExamples(history, draft.incoming),
+                        examples = StyleProfiler.pickExamples(byHand, draft.incoming),
                         edits = db.drafts().edited(contact.id, 5).map { EditExample(it.text, it.finalText!!) },
                         recent = history.take(RECENT).asReversed().map {
                             PromptLine(it.message.text, it.message.fromMe, it.message.timestamp, it.channel.label)
@@ -156,12 +226,14 @@ class DraftPipeline(
                         incoming = draft.incoming,
                         now = System.currentTimeMillis(),
                         zone = ZoneId.systemDefault(),
-                        contactNotes = contact.notes,
-                        ownerNotes = aboutMe(),
+                        // Notes can hold what the sender should not know, so they need the user to check the reply.
+                        contactNotes = contact.notes.takeIf { !unseen },
+                        ownerNotes = aboutMe().takeIf { !unseen },
                         habits = habits,
                         unsentReply = unsent,
                         request = request,
                         previousDraft = previous.takeIf { request != null },
+                        away = away?.let { AwayContext(it.note.text, it.since, it.until, unseen) },
                     ),
                 ),
             )
@@ -170,7 +242,7 @@ class DraftPipeline(
                 alternatives = reply.alternatives.map(::natural).filter { it.isNotBlank() }.take(2),
                 missingInfo = reply.missingInfo,
                 lowConfidence = db.messages().ownCount(contact.id) < StyleProfiler.MIN_OWN,
-                contextStale = isStale(identity), status = DraftStatus.READY, error = null,
+                contextStale = isStale(identity), status = DraftStatus.READY, error = null, awaySince = away?.since,
             )
         } catch (e: AiException) {
             // Keep a good draft when only the change to it failed.
@@ -216,7 +288,7 @@ class DraftPipeline(
     }
 
     /**
-     * Sends [text] through the chat app. Call only from a user tap. Returns false if the chat app
+     * Sends [text] through the chat app. Call only from a user tap; [autoSendLocked] is for everything else. Returns false if the chat app
      * no longer accepts a reply from here; nothing was sent then, and the draft stays open.
      */
     suspend fun send(draftId: Long, text: String): Boolean = changing.withLock {
@@ -228,9 +300,9 @@ class DraftPipeline(
         return true
     }
 
-    private suspend fun markSentLocked(draft: Draft, text: String) {
+    private suspend fun markSentLocked(draft: Draft, text: String, automatic: Boolean = false) {
         db.drafts().update(draft.copy(status = DraftStatus.SENT, finalText = text, error = null))
-        repo.recordSent(draft.identityId, text)
+        repo.recordSent(draft.identityId, text, automatic)
         sendLater.cancel(draft.id)
         notifier.cancel(draft.id)
     }
@@ -238,8 +310,19 @@ class DraftPipeline(
     /** Send was tapped on the notification. If that fails, the notification offers to copy the reply. */
     suspend fun sendFromNotification(draftId: Long) {
         val draft = db.drafts().get(draftId) ?: return
-        if (draft.needsInput || send(draftId, draft.reply)) return
+        if (draft.needsInput || holdIfAwayEnded(draftId) || send(draftId, draft.reply)) return
         couldNotSend(draft)
+    }
+
+    /** Whether [draft] may still say that the user is away, although they no longer are. */
+    fun awayEnded(draft: Draft): Boolean = draft.awaySince != null && draft.awaySince != away()?.since
+
+    /** One tap on a notification sends without a look at the text, so ask once if the text may be out of date. */
+    private suspend fun holdIfAwayEnded(draftId: Long): Boolean = changing.withLock {
+        val draft = db.drafts().get(draftId)?.takeIf { it.status == DraftStatus.READY || it.status == DraftStatus.SCHEDULED } ?: return false
+        if (!awayEnded(draft)) return false
+        holdLocked(draft.copy(awaySince = null), AWAY_ENDED, alert = true)
+        return true
     }
 
     private suspend fun couldNotSend(draft: Draft) {
@@ -275,7 +358,7 @@ class DraftPipeline(
     /** "Send in ..." was tapped on the notification. */
     suspend fun scheduleFromNotification(draftId: Long, wait: Long) {
         val draft = db.drafts().get(draftId) ?: return
-        if (!draft.needsInput) schedule(draftId, draft.reply, System.currentTimeMillis() + wait)
+        if (!draft.needsInput && !holdIfAwayEnded(draftId)) schedule(draftId, draft.reply, System.currentTimeMillis() + wait)
     }
 
     /** Back to a normal draft, with the approved text kept. */
@@ -324,9 +407,10 @@ class DraftPipeline(
                 (CaptureStore.newestAt(draft.chatKey) ?: 0) > (draft.newestAt ?: 0) -> "A new message came in."
                 now - dueAt > LATE_MS + (if (sendLater.isExact) 0 else SendLater.WINDOW_MS) -> "It was due at ${notifier.time(dueAt)}, but the phone was off or asleep."
                 openedAt != null && !canSeeAnswer -> "You opened this chat, so you may have answered already."
+                awayEnded(draft) -> AWAY_ENDED
                 else -> null
             }
-            if (why != null) return holdLocked(draft, why, alert = true)
+            if (why != null) return holdLocked(if (awayEnded(draft)) draft.copy(awaySince = null) else draft, why, alert = true)
 
             // Before sending, so that a crash in between can never send it twice.
             val ready = draft.copy(status = DraftStatus.READY, sendAt = null)
@@ -339,7 +423,7 @@ class DraftPipeline(
     suspend fun setAlarmsAgain() = db.drafts().scheduled().forEach { sendLater.set(it.id, it.sendAt ?: 0) }
 
     /** How long the user usually takes to answer this person. */
-    suspend fun usualGap(contactId: Long): Long? = ReplyTiming.usualGap(db.messages().newestForContact(contactId, 500))
+    suspend fun usualGap(contactId: Long): Long? = ReplyTiming.usualGap(db.messages().writtenByHand(contactId, 500))
 
     suspend fun dismiss(draftId: Long) = changing.withLock { dismissLocked(draftId) }
 
@@ -377,12 +461,14 @@ class DraftPipeline(
         notifier.cancelAll()
     }
 
-    private companion object {
-        const val RECENT = 20
-        const val LISTENER_WAIT_MS = 5_000L
-        const val LATE_MS = 10 * 60 * 1000L
+    companion object {
+        const val AWAY_ENDED = "It was written while your away note was on, and that has ended. Check that it still fits."
+        const val MAX_ANSWERS = 5
+        private const val RECENT = 20
+        private const val LISTENER_WAIT_MS = 5_000L
+        private const val LATE_MS = 10 * 60 * 1000L
         /** Reading the chat and losing its notification happen at about the same time, in either order. */
-        const val SCREEN_SLACK_MS = 5_000L
-        const val STALE_MS = 3 * 24 * 60 * 60 * 1000L
+        private const val SCREEN_SLACK_MS = 5_000L
+        private const val STALE_MS = 3 * 24 * 60 * 60 * 1000L
     }
 }

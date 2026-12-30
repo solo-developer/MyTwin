@@ -41,10 +41,12 @@ class MainActivity : ComponentActivity() {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 var draftId by rememberSaveable { mutableStateOf<Long?>(null) }
                 var contactId by rememberSaveable { mutableStateOf<Long?>(null) }
+                /** 0 for a new note. */
+                var awayId by rememberSaveable { mutableStateOf<Long?>(null) }
                 var privacy by rememberSaveable { mutableStateOf(false) }
-                requestedDraft?.let { draftId = it; contactId = null; privacy = false; tab = 0; requestedDraft = null }
-                BackHandler(draftId != null || contactId != null || privacy) {
-                    if (draftId != null) draftId = null else if (contactId != null) contactId = null else privacy = false
+                requestedDraft?.let { draftId = it; contactId = null; awayId = null; privacy = false; tab = 0; requestedDraft = null }
+                BackHandler(draftId != null || contactId != null || awayId != null || privacy) {
+                    if (draftId != null) draftId = null else if (contactId != null) contactId = null else if (awayId != null) awayId = null else privacy = false
                 }
 
                 val prefs = graph().prefs
@@ -60,7 +62,7 @@ class MainActivity : ComponentActivity() {
                             TABS.forEachIndexed { i, (label, icon) ->
                                 NavigationBarItem(
                                     selected = tab == i,
-                                    onClick = { tab = i; draftId = null; contactId = null; privacy = false },
+                                    onClick = { tab = i; draftId = null; contactId = null; awayId = null; privacy = false },
                                     icon = { Icon(icon, null) },
                                     label = { Text(label) },
                                 )
@@ -72,11 +74,13 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding()) {
                         val draft = draftId
                         val contact = contactId
+                        val away = awayId
                         when {
                             draft != null -> DraftEditor(draft) { draftId = null }
                             contact != null -> ContactScreen(contact) { contactId = null }
+                            away != null -> AwayScreen(away) { awayId = null }
                             privacy -> PrivacyScreen(onBack = { privacy = false })
-                            tab == 0 -> DraftsScreen(onOpen = { draftId = it }, onSetup = { tab = it })
+                            tab == 0 -> DraftsScreen(onOpen = { draftId = it }, onAway = { awayId = it }, onSetup = { tab = it })
                             tab == 1 -> ContactsScreen { contactId = it }
                             tab == 2 -> AiScreen()
                             else -> SetupScreen(onPrivacy = { privacy = true })

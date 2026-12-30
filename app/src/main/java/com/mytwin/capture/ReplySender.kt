@@ -9,7 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 
-/** Sends a reply through the chat app's own notification action. Call only from a user tap. */
+/** Sends a reply through the chat app's own notification action. Only DraftPipeline may decide to call it. */
 object ReplySender {
 
     fun findReplyAction(notification: Notification): Notification.Action? {

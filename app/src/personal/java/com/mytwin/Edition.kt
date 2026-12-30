@@ -22,6 +22,9 @@ object Edition {
     /** Whether the user can allow exact alarms. False here: this edition always has them. */
     val asksForExactTiming = false
 
+    /** Whether an away note may send replies without a tap. */
+    const val canAutoSend = true
+
     const val BATTERY_WHY = "Some phones stop apps to save battery."
 
     fun smsHistory(context: Context): SmsHistory? = SmsHistoryReader(context)

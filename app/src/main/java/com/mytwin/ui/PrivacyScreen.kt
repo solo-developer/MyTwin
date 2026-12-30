@@ -67,7 +67,7 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
             Point("Their name and new messages")
             Point("Your recent conversation with them")
             Point("Samples of your past messages, and drafts you changed, to match your tone")
-            Point("Your notes about them and about yourself")
+            Point("Your notes about them and about yourself, and your away note while it is on")
             Text("This goes straight from your phone to the provider, using your own API key. The provider's privacy policy says how long it is kept and what it is used for.")
             Note(
                 when (val active = providers.active) {
@@ -76,6 +76,7 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
                     else -> "Active now: ${active.label}, by ${active.company}."
                 },
             )
+            if (Edition.canAutoSend) Text("Nothing is sent to people without your tap, unless you switch on an away note that you set to send by itself.")
             Hint("To keep messages off the internet, run an AI on your own computer and add it as a custom server.")
         }
         Topic(TwinIcons.People, "You choose who") {

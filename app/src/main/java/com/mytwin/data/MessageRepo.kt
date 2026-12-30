@@ -117,17 +117,38 @@ class MessageRepo(
         messages.insert(MessageMerger.newMessages(existing, incoming, clock()).map(build))
     }
 
-    /** Whether the user has already answered, going by the newest stored message. */
-    suspend fun isAnswered(identityId: Long): Boolean = messages.newest(identityId, 1).firstOrNull()?.fromMe == true
+    /** Whether the user has already answered, going by the newest stored message. An automatic "I'm away" is not an answer. */
+    suspend fun isAnswered(identityId: Long): Boolean {
+        val notices = db.autoReplies().notices(identityId)
+        return messages.newest(identityId, CHAIN).firstOrNull { !it.fromMe || !notices.include(it) }?.fromMe == true
+    }
 
-    suspend fun recordSent(identityId: Long, text: String) {
+    /**
+     * What came before [incoming] and is still unanswered because only an automatic "I'm away" went out.
+     * Chat apps may drop those messages from the notification once we reply. Oldest first, with [incoming] last.
+     */
+    suspend fun withUnanswered(identityId: Long, incoming: List<String>): List<String> {
+        val notices = db.autoReplies().notices(identityId).ifEmpty { return incoming }
+        val chain = messages.newest(identityId, CHAIN).takeWhile { !it.fromMe || notices.include(it) }
+        val told = chain.lastOrNull { it.fromMe }?.timestamp ?: return incoming
+        val waiting = chain.filter { !it.fromMe && it.timestamp >= told - REPEAT_MS }.asReversed().map { it.text }
+        // The notification may hold more than was stored, so it still decides what is newest.
+        return (waiting + incoming).asReversed().distinct().asReversed()
+    }
+
+    /** The phone's own SMS store and the screen give no id, so go by text and time. */
+    private fun List<AutoReply>.include(m: StoredMessage) =
+        any { it.text == m.text && kotlin.math.abs(it.sentAt - m.timestamp) < REPEAT_MS }
+
+    /** [automatic]: the user has not seen the chat, so their side of it may still be unknown. */
+    suspend fun recordSent(identityId: Long, text: String, automatic: Boolean = false) {
         val identity = contacts.identity(identityId) ?: return
         if (identity.smsThreadId == null) {
             messages.insert(
                 listOf(StoredMessage(identityId = identityId, text = text, fromMe = true, timestamp = clock(), source = Source.SENT)),
             )
         }
-        contacts.seenBothSides(identityId, clock())
+        if (!automatic) contacts.seenBothSides(identityId, clock())
     }
 
     /**
@@ -197,6 +218,8 @@ class MessageRepo(
     private companion object {
         const val IMPORT_KEY = "import:"
         const val MERGE_WINDOW = 400
+        /** How far back unanswered messages are looked for. */
+        const val CHAIN = 20
         const val REPEAT_MS = 10 * 60 * 1000L
     }
 }

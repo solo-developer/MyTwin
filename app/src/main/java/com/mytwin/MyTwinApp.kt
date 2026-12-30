@@ -16,6 +16,8 @@ import com.mytwin.screen.ScreenStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -44,7 +46,12 @@ class AppGraph(
     val notifier = DraftNotifier(context)
     val sendLater = SendLater(context)
     val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, { prefs.aboutMe.value },
-        sendLater, { it in prefs.channels.value }, waitMs)
+        prefs::away, sendLater, { it in prefs.channels.value }, waitMs)
+
+    init {
+        // Also brings the notification back after a restart.
+        scope.launch { combine(prefs.activeAway, prefs.awayNotes) { _, _ -> prefs.away() }.collect(notifier::showAway) }
+    }
 
     suspend fun setContactEnabled(contactId: Long, on: Boolean) {
         db.contacts().setEnabled(contactId, on)

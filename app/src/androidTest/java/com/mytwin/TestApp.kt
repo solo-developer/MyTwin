@@ -27,6 +27,7 @@ class FakeAi : AiProvider {
     @Volatile var failure: Exception? = null
     @Volatile var draft = "Yes, 6pm!"
     @Volatile var missing = "[]"
+    @Volatile var urgency = "normal"
     /** While set, answers wait for it, like a slow provider. */
     @Volatile var hold: CompletableDeferred<Unit>? = null
 
@@ -35,7 +36,7 @@ class FakeAi : AiProvider {
         hold?.await()
         failure?.let { throw it }
         return if ("draft" in request.schema.toString()) {
-            """{"intent":"plan","urgency":"normal","draft":"$draft","alternatives":["Can't, sorry"],"missingInfo":$missing}"""
+            """{"intent":"plan","urgency":"$urgency","draft":"$draft","alternatives":["Can't, sorry"],"missingInfo":$missing}"""
         } else """{"profile":"Short and casual."}"""
     }
 }

@@ -89,6 +89,8 @@ data class Draft(
     val sendAt: Long? = null,
     /** The newest message in the chat when the user scheduled the reply. A later one holds it back. */
     val newestAt: Long? = null,
+    /** The [Away.since] of the away note that was on when this was written. What it says may stop being true with the note. */
+    val awaySince: Long? = null,
 ) {
     /** The text to show and send. */
     val reply: String get() = finalText ?: text
@@ -99,7 +101,25 @@ data class Draft(
     /** Gaps look like [time]. Sending one by accident would be embarrassing. */
     fun hasGap(reply: String) = missingInfo.isNotEmpty() && GAP.containsMatchIn(reply)
 
+    /** Whether this must not go out unread: something is missing, it is urgent, or it may not sound like the user. */
+    val needsChecking: Boolean get() =
+        status != DraftStatus.READY || missingInfo.isNotEmpty() || text.isBlank() || GAP.containsMatchIn(text) || urgency == "high" || lowConfidence
+
     private companion object {
         val GAP = Regex("""\[[^\]]+]""")
     }
 }
+
+/** A message that went out by itself while an away note was on. */
+@Entity(
+    indices = [Index("identityId")],
+    foreignKeys = [ForeignKey(Identity::class, ["id"], ["identityId"], onDelete = ForeignKey.CASCADE)],
+)
+data class AutoReply(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val identityId: Long,
+    val text: String,
+    val sentAt: Long,
+    /** False for the user's own "I'm away" text: it answers nothing, so their message still waits for a reply. */
+    val isAnswer: Boolean,
+)

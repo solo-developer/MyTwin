@@ -55,7 +55,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 @Composable
-fun DraftsScreen(onOpen: (Long) -> Unit, onSetup: (Int) -> Unit) {
+fun DraftsScreen(onOpen: (Long) -> Unit, onAway: (Long) -> Unit, onSetup: (Int) -> Unit) {
     val graph = graph()
     val drafts by remember(graph) { graph.db.drafts().watchOpen() }.collectAsState(null)
     val contacts by remember(graph) { graph.db.contacts().watchContacts() }.collectAsState(null)
@@ -69,6 +69,7 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onSetup: (Int) -> Unit) {
             val waiting = drafts?.size ?: 0
             ScreenTitle("Drafts", if (waiting == 0) null else if (waiting == 1) "1 reply waiting for you" else "$waiting replies waiting for you")
         }
+        item { AwayNotes(onAway) }
         if (!listening || providers.active == null || someoneOn == false) item {
             Section("Finish setting up") {
                 SetupStep(listening, "Turn on message reading", "MyTwin needs access to notifications to see new messages.", "Open setup") { onSetup(MainActivity.TAB_SETUP) }
@@ -206,6 +207,7 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
                 DraftStatus.FAILED -> Note(d.draft.error ?: "No draft", NoteKind.PROBLEM)
                 DraftStatus.READY -> {
                     d.draft.error?.let { Note(it, NoteKind.PROBLEM) }
+                    AwayEndedNote(d.draft)
                     TextField(
                         text, { text = it; notice = null }, Modifier.fillMaxWidth(), enabled = !busy,
                         label = { Text("Your reply") }, shape = MyShape, colors = replyColors(),

@@ -40,7 +40,7 @@ class StyleProfiler(private val db: AppDatabase, private val prefs: AppPrefs) {
     }
 
     suspend fun rebuild(contact: Contact, provider: AiProvider): String {
-        val lines = db.messages().newestForContact(contact.id, 600)
+        val lines = db.messages().writtenByHand(contact.id, 600)
         val profile = provider.buildStyleProfile(replyPairs(lines).take(SAMPLE))
         db.contacts().setProfile(contact.id, profile, edited = false, count = db.messages().ownCount(contact.id))
         return profile

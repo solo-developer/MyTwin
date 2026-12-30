@@ -22,7 +22,7 @@ class DatabaseUpgradeTest {
         helper.createDatabase(NAME, 1).use {
             it.execSQL("INSERT INTO Contact (id, name, enabled, styleProfile, profileEdited, profileMessageCount, lastSeenAt) VALUES (1, 'Asha', 1, 'Casual', 1, 9, 5)")
         }
-        helper.runMigrationsAndValidate(NAME, 3, true).use { db ->
+        helper.runMigrationsAndValidate(NAME, 4, true).use { db ->
             db.query("SELECT name, styleProfile, notes FROM Contact").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(listOf("Asha", "Casual"), listOf(it.getString(0), it.getString(1)))
@@ -40,12 +40,31 @@ class DatabaseUpgradeTest {
                     "lowConfidence, contextStale, status, createdAt) VALUES (1, 1, 'k', 'p', '[]', 1, '', 'normal', 'Yes', '[]', '[]', 0, 0, 'READY', 1)",
             )
         }
-        helper.runMigrationsAndValidate(NAME, 3, true).use { db ->
+        helper.runMigrationsAndValidate(NAME, 4, true).use { db ->
             db.query("SELECT d.text, d.sendAt, c.notes FROM Draft d, Contact c").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(listOf("Yes", "my sister"), listOf(it.getString(0), it.getString(2)))
                 assertTrue(it.isNull(1))
             }
+        }
+    }
+
+    @Test fun version3KeepsItsScheduledReplies() {
+        helper.createDatabase(NAME, 3).use {
+            it.execSQL("INSERT INTO Contact (id, name, enabled, profileEdited, profileMessageCount, lastSeenAt) VALUES (1, 'Asha', 1, 0, 0, 5)")
+            it.execSQL("INSERT INTO Identity (id, contactId, channel, externalKey, displayName) VALUES (1, 1, 'WHATSAPP', 'k', 'Asha')")
+            it.execSQL(
+                "INSERT INTO Draft (id, identityId, chatKey, packageName, incoming, incomingAt, intent, urgency, text, alternatives, missingInfo, " +
+                    "lowConfidence, contextStale, status, finalText, createdAt, sendAt) VALUES (1, 1, 'k', 'p', '[]', 1, '', 'normal', 'Yes', '[]', '[]', 0, 0, 'SCHEDULED', 'Yep', 1, 9)",
+            )
+        }
+        helper.runMigrationsAndValidate(NAME, 4, true).use { db ->
+            db.query("SELECT finalText, sendAt, awaySince FROM Draft").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("Yep" to 9L, it.getString(0) to it.getLong(1))
+                assertTrue(it.isNull(2))
+            }
+            db.query("SELECT COUNT(*) FROM AutoReply").use { assertTrue(it.moveToFirst() && it.getInt(0) == 0) }
         }
     }
 

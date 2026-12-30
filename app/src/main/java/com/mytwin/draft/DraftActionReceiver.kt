@@ -7,9 +7,10 @@ import com.mytwin.MyTwinApp
 import com.mytwin.ui.MainActivity
 import kotlinx.coroutines.launch
 
-/** Handles the buttons on a draft notification. */
+/** Handles the buttons on MyTwin's notifications. */
 class DraftActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AWAY_OFF) return (context.applicationContext as MyTwinApp).graph.prefs.turnOffAway()
         val id = intent.getLongExtra(MainActivity.EXTRA_DRAFT, -1).takeIf { it >= 0 } ?: return
         val graph = (context.applicationContext as MyTwinApp).graph
         val done = goAsync()
@@ -33,6 +34,7 @@ class DraftActionReceiver : BroadcastReceiver() {
         const val UNSCHEDULE = "com.mytwin.UNSCHEDULE_DRAFT"
         /** Counted from the tap, so the button does what its label says. */
         const val EXTRA_WAIT = "wait"
+        const val AWAY_OFF = "com.mytwin.AWAY_OFF"
         const val DISMISS = "com.mytwin.DISMISS_DRAFT"
     }
 }

@@ -41,9 +41,9 @@ import com.mytwin.AppGraph
 import com.mytwin.MyTwinApp
 import com.mytwin.ai.Tone
 import com.mytwin.data.DraftWithName
+import com.mytwin.data.nextTime
 import com.mytwin.draft.ReplyTiming
 import java.time.LocalTime
-import java.time.ZonedDateTime
 
 @Composable
 fun graph(): AppGraph = (LocalContext.current.applicationContext as MyTwinApp).graph
@@ -122,16 +122,13 @@ fun LaterChips(d: DraftWithName, reply: String, enabled: Boolean, onPick: (Long)
 
 /** The next time the clock shows what the user picks, so always within 24 hours. */
 private fun pickTime(context: Context, onPick: (Long) -> Unit) {
-    val now = ZonedDateTime.now()
-    TimePickerDialog(
-        context,
-        { _, hour, minute ->
-            val today = ZonedDateTime.now().with(LocalTime.of(hour, minute))
-            onPick((if (today.isAfter(ZonedDateTime.now())) today else today.plusDays(1)).toInstant().toEpochMilli())
-        },
-        now.hour, now.minute, DateFormat.is24HourFormat(context),
-    ).show()
+    val now = LocalTime.now()
+    pickClock(context, now.hour, now.minute) { hour, minute -> onPick(nextTime(hour * 60 + minute)) }
 }
+
+/** Asks for a time of day, starting at the given one. */
+fun pickClock(context: Context, hour: Int, minute: Int, onPick: (Int, Int) -> Unit) =
+    TimePickerDialog(context, { _, h, m -> onPick(h, m) }, hour, minute, DateFormat.is24HourFormat(context)).show()
 
 /** A text the user keeps for the AI. The Save button shows only when there is something to save. */
 @Composable

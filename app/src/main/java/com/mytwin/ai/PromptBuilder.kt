@@ -16,6 +16,9 @@ data class PromptLine(val text: String, val fromMe: Boolean, val timestamp: Long
 data class ReplyExample(val theirs: String, val mine: String)
 data class EditExample(val draft: String, val sent: String)
 
+/** Tells people why the owner can't write much. [unseen]: the reply goes out without the owner reading it first. */
+data class AwayContext(val text: String, val since: Long, val until: Long, val unseen: Boolean = false)
+
 data class DraftContext(
     val contactName: String,
     val channel: String,
@@ -37,6 +40,7 @@ data class DraftContext(
     /** Set when the user asks for another version of [previousDraft], e.g. "yes, but after 6". */
     val request: String? = null,
     val previousDraft: String? = null,
+    val away: AwayContext? = null,
 )
 
 object PromptBuilder {
@@ -54,6 +58,10 @@ object PromptBuilder {
         Facts: use only what is in the conversation, the owner's notes and the owner's change request. Never invent plans, times, places, reasons, feelings about events, or promises. When a good reply needs something only the owner knows, such as whether they are free, put a short gap in square brackets in the draft, like [time], and describe it in missingInfo. If nothing is missing, missingInfo is empty.
 
         Notes: the owner's notes are background for you, not something to pass on. Use a note only when the reply needs it, and never mention that notes exist. If a note is private or the sender would be surprised that you brought it up, leave it out.
+
+        Away: a section called owner_is_away means the owner can't write much until the time it gives. What it says is true, and unlike the notes it is meant for the sender. Answer the message first, then work it in briefly, in the owner's own words for this person, including any wish about how often to write. Mention the time when it ends if that helps. If the owner's side of the recent conversation already said it during this absence, don't say it again unless the sender asks. Without that section the owner is not away now, even if older messages say so.
+
+        Unseen replies: if owner_is_away says that the owner will not read the draft first, it goes out as you write it. Then never agree to, decline, promise or decide anything for the owner, and don't discuss money or anything sensitive. If the reply needs any of that, put a gap there and describe it in missingInfo: the owner will answer it later. Set urgency to high if the message can't wait until the owner is back, or if someone may be hurt, in danger or in distress.
 
         Photos and voice notes: a message like "📷 Photo" or "sent a voice message" stands for something you cannot see or hear. Never pretend you did, and never guess what is in it.
 
@@ -119,6 +127,11 @@ object PromptBuilder {
         if (c.unsentReply != null) section("reply_the_owner_approved_but_did_not_send") {
             appendLine(JsonPrimitive(c.unsentReply))
             appendLine("New messages came in before it went out. Keep what the owner wanted to say where it still fits.")
+        }
+        if (c.away != null) section("owner_is_away") {
+            appendLine("From ${c.format(c.away.since)} until ${c.format(c.away.until)}")
+            appendLine("What to tell people: ${JsonPrimitive(c.away.text)}")
+            appendLine(if (c.away.unseen) "The owner will not read this draft before it is sent." else "The owner reads this draft before sending it.")
         }
         if (c.request != null && c.previousDraft != null) section("change_request_from_the_owner") {
             appendLine("Previous draft: ${JsonPrimitive(c.previousDraft)}")

@@ -59,6 +59,9 @@ interface ContactDao {
     @Query("UPDATE Identity SET twoSidedAt = MAX(COALESCE(twoSidedAt, 0), :at) WHERE id = :id") suspend fun seenBothSides(id: Long, at: Long)
 }
 
+/** Leaves out what MyTwin sent by itself: the user never saw it, so it says nothing about how they write. */
+private const val NOT_AUTOMATIC = "NOT (m.fromMe AND EXISTS (SELECT 1 FROM AutoReply a WHERE a.identityId = m.identityId AND a.text = m.text))"
+
 @Dao
 interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(messages: List<StoredMessage>): List<Long>
@@ -74,7 +77,14 @@ interface MessageDao {
     )
     suspend fun newestForContact(contactId: Long, limit: Int): List<ChatLine>
 
-    @Query("SELECT COUNT(*) FROM StoredMessage m JOIN Identity i ON i.id = m.identityId WHERE i.contactId = :contactId AND m.fromMe")
+    /** Like [newestForContact], for learning how the user writes. */
+    @Query(
+        "SELECT m.*, i.channel AS channel FROM StoredMessage m JOIN Identity i ON i.id = m.identityId " +
+            "WHERE i.contactId = :contactId AND $NOT_AUTOMATIC ORDER BY m.timestamp DESC, m.id DESC LIMIT :limit",
+    )
+    suspend fun writtenByHand(contactId: Long, limit: Int): List<ChatLine>
+
+    @Query("SELECT COUNT(*) FROM StoredMessage m JOIN Identity i ON i.id = m.identityId WHERE i.contactId = :contactId AND m.fromMe AND $NOT_AUTOMATIC")
     suspend fun ownCount(contactId: Long): Int
 
     @Query("SELECT COUNT(*) FROM StoredMessage m JOIN Identity i ON i.id = m.identityId WHERE i.contactId = :contactId")
@@ -85,14 +95,14 @@ interface MessageDao {
     /** The user's own messages, only to people who are switched on. */
     @Query(
         "SELECT m.text FROM StoredMessage m JOIN Identity i ON i.id = m.identityId JOIN Contact c ON c.id = i.contactId " +
-            "WHERE m.fromMe AND c.enabled ORDER BY m.timestamp DESC LIMIT :limit",
+            "WHERE m.fromMe AND c.enabled AND $NOT_AUTOMATIC ORDER BY m.timestamp DESC LIMIT :limit",
     )
     suspend fun ownTexts(limit: Int): List<String>
 
     /** How many messages [ownTexts] could choose from. */
     @Query(
         "SELECT COUNT(*) FROM StoredMessage m JOIN Identity i ON i.id = m.identityId JOIN Contact c ON c.id = i.contactId " +
-            "WHERE m.fromMe AND c.enabled",
+            "WHERE m.fromMe AND c.enabled AND $NOT_AUTOMATIC",
     )
     suspend fun ownTotal(): Int
 
@@ -136,17 +146,33 @@ interface DraftDao {
     suspend fun edited(contactId: Long, limit: Int): List<Draft>
 }
 
+@Dao
+interface AutoReplyDao {
+    @Insert suspend fun insert(reply: AutoReply): Long
+    @Query("DELETE FROM AutoReply WHERE id = :id") suspend fun delete(id: Long)
+
+    /** Counted per person, not per chat: nobody needs to hear it again in another app. */
+    @Query(
+        "SELECT COUNT(*) FROM AutoReply a JOIN Identity i ON i.id = a.identityId " +
+            "WHERE i.contactId = :contactId AND a.isAnswer = :isAnswer AND a.sentAt >= :since",
+    )
+    suspend fun count(contactId: Long, isAnswer: Boolean, since: Long): Int
+
+    @Query("SELECT * FROM AutoReply WHERE identityId = :identityId AND NOT isAnswer") suspend fun notices(identityId: Long): List<AutoReply>
+}
+
 @Database(
-    entities = [Contact::class, Identity::class, StoredMessage::class, Draft::class],
-    version = 3,
-    // 2: Contact.notes. 3: Draft.sendAt and newestAt
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    entities = [Contact::class, Identity::class, StoredMessage::class, Draft::class, AutoReply::class],
+    version = 4,
+    // 2: Contact.notes. 3: Draft.sendAt and newestAt. 4: AutoReply, Draft.awaySince
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun contacts(): ContactDao
     abstract fun messages(): MessageDao
     abstract fun drafts(): DraftDao
+    abstract fun autoReplies(): AutoReplyDao
 
     companion object {
         fun create(context: Context): AppDatabase =
