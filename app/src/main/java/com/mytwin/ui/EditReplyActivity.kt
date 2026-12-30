@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -48,6 +49,7 @@ import androidx.core.net.toUri
 import com.mytwin.data.DraftStatus
 import com.mytwin.data.DraftWithName
 import com.mytwin.draft.CopyAndOpenActivity
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -89,13 +91,25 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
     // The version being edited isn't offered again. Follows taps, not typing, so the box doesn't jump.
     var picked by rememberSaveable { mutableStateOf(d.draft.text) }
     var busy by remember { mutableStateOf(false) }
+    var request by rememberSaveable { mutableStateOf("") }
+    val open = d.draft.status == DraftStatus.READY
     val gap = d.draft.hasGap(reply.text)
     val sent = d.draft.status == DraftStatus.SENT
+
+    fun rewrite() {
+        busy = true
+        // Runs in the app's scope so closing the box doesn't waste the request.
+        val job = graph.scope.async { graph.pipeline.rewrite(d.draft.id, reply.text.trim(), request.trim()) }
+        scope.launch {
+            job.await()?.let { picked = it; reply = atEnd(it); request = "" }
+            busy = false
+        }
+    }
 
     Box(
         Modifier.fillMaxSize()
             // Tapping outside closes the box, unless that would lose what was typed.
-            .pointerInput(Unit) { detectTapGestures { if (reply.text == d.draft.text) onClose() } }
+            .pointerInput(d.draft.text) { detectTapGestures { if (reply.text == d.draft.text && request.isBlank()) onClose() } }
             .safeDrawingPadding().padding(12.dp),
         Alignment.BottomCenter,
     ) {
@@ -112,9 +126,12 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                     )
                     OutlinedTextField(
                         reply, { reply = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                        label = { Text("Your reply") }, maxLines = 5,
+                        enabled = !busy, label = { Text("Your reply") }, maxLines = 5,
                     )
                     LaunchedEffect(Unit) { focus.requestFocus() }
+                    if (open) RequestField(request, { request = it }, !busy, ::rewrite)
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    d.draft.error?.let { ErrorText(it) }
                     if (d.draft.missingInfo.isNotEmpty()) Text("Fill in: ${d.draft.missingInfo.joinToString("; ")}")
                     if (gap) Hint("Replace the part in [brackets] to send.")
                     if (sent) Hint("This reply was already sent.")
@@ -122,7 +139,7 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                         Hint("This chat has moved on: a newer message arrived, or it was already answered.")
                     }
                     (listOf(d.draft.text) + d.draft.alternatives).filter { it != picked }.distinct().forEach { other ->
-                        Card(Modifier.fillMaxWidth().clickable { picked = other; reply = atEnd(other) }) {
+                        Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { picked = other; reply = atEnd(other) }) {
                             Text(other, Modifier.padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }

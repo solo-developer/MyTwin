@@ -43,7 +43,7 @@ class AppGraph(
     val repo = MessageRepo(db, sms)
     val profiler = StyleProfiler(db, prefs)
     val notifier = DraftNotifier(context)
-    val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, waitMs)
+    val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, { prefs.aboutMe.value }, waitMs)
 
     suspend fun setContactEnabled(contactId: Long, on: Boolean) {
         db.contacts().setEnabled(contactId, on)

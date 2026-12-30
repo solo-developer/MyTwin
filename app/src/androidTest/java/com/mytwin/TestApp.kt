@@ -14,6 +14,7 @@ import com.mytwin.capture.Channel
 import com.mytwin.data.AppDatabase
 import com.mytwin.debug.FakeMessageReceiver
 import com.mytwin.debug.FakeReplyReceiver
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertTrue
 import org.junit.rules.ExternalResource
 import java.util.concurrent.CopyOnWriteArrayList
@@ -25,9 +26,12 @@ class FakeAi : AiProvider {
     @Volatile var failure: Exception? = null
     @Volatile var draft = "Yes, 6pm!"
     @Volatile var missing = "[]"
+    /** While set, answers wait for it, like a slow provider. */
+    @Volatile var hold: CompletableDeferred<Unit>? = null
 
     override suspend fun completeJson(request: AiRequest): String {
         requests += request
+        hold?.await()
         failure?.let { throw it }
         return if ("draft" in request.schema.toString()) {
             """{"intent":"plan","urgency":"normal","draft":"$draft","alternatives":["Can't, sorry"],"missingInfo":$missing}"""

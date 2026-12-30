@@ -36,19 +36,23 @@ class DraftPipeline(
     private val notifier: DraftNotifier,
     private val scope: CoroutineScope,
     private val provider: () -> AiProvider,
+    private val aboutMe: () -> String?,
     private val waitMs: Long = 5_000,
 ) {
     private val storing = Mutex()
-    private val sending = Mutex()
+    /** Held whenever a draft's status changes, so that a sent or closed draft can't be reopened. */
+    private val changing = Mutex()
     private val pending = ConcurrentHashMap<Long, Job>()
     private val lastScreen = ConcurrentHashMap<Channel, ScreenChat>()
 
     fun onIncoming(chat: IncomingChat): Job = scope.launch {
         val identity = storing.withLock { repo.recordIncoming(chat) } ?: return@launch
-        val incomingAt = chat.messages.last().timestamp
+        val waiting = chat.messages.takeLastWhile { !it.fromMe }
+        // A photo or voice note alone gets no draft: the AI can't see it.
+        val incomingAt = waiting.lastOrNull { !it.isMedia }?.timestamp ?: return@launch
         // Reconnecting to Android replays old notifications.
         if (db.drafts().countFor(chat.key, incomingAt) > 0) return@launch
-        val unanswered = chat.messages.takeLastWhile { !it.fromMe }.map { it.text }
+        val unanswered = waiting.map { it.text }
 
         val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             // People often send several messages in a row.
@@ -87,19 +91,24 @@ class DraftPipeline(
             identityId = identityId, chatKey = chatKey, packageName = packageName,
             incoming = incoming, incomingAt = incomingAt, createdAt = System.currentTimeMillis(),
         )
-        val draft = generate(base, null) ?: return
-        closeOpen(identityId)
-        val id = db.drafts().insert(draft)
-        notifyFor(draft.copy(id = id))
+        val draft = generate(base) ?: return
+        changing.withLock {
+            closeOpenLocked(identityId)
+            val id = db.drafts().insert(draft)
+            notifyFor(draft.copy(id = id))
+        }
     }
 
-    /** Returns null when no draft is wanted any more. Provider errors become a FAILED draft. */
-    private suspend fun generate(draft: Draft, adjustment: String?): Draft? {
+    /**
+     * Returns null when no draft is wanted any more. Provider errors become a FAILED draft.
+     * With a [request], rewrites [previous] the way the user asked.
+     */
+    private suspend fun generate(draft: Draft, request: String? = null, previous: String = draft.text): Draft? {
         var identity = db.contacts().identity(draft.identityId) ?: return null
         repo.syncSms(identity)
         identity = db.contacts().identity(draft.identityId) ?: return null
         val contact = db.contacts().contact(identity.contactId)?.takeIf { it.enabled } ?: return null
-        if (adjustment == null && repo.isAnswered(identity.id)) return null
+        if (request == null && repo.isAnswered(identity.id)) return null
 
         return try {
             val ai = provider()
@@ -121,8 +130,10 @@ class DraftPipeline(
                         incoming = draft.incoming,
                         now = System.currentTimeMillis(),
                         zone = ZoneId.systemDefault(),
-                        adjustment = adjustment,
-                        previousDraft = draft.text.takeIf { adjustment != null },
+                        contactNotes = contact.notes,
+                        ownerNotes = aboutMe(),
+                        request = request,
+                        previousDraft = previous.takeIf { request != null },
                     ),
                 ),
             )
@@ -141,22 +152,42 @@ class DraftPipeline(
     private fun isStale(identity: Identity): Boolean = identity.smsThreadId == null &&
         (identity.twoSidedAt ?: 0) < System.currentTimeMillis() - STALE_MS
 
-    /** Tries a failed draft again, or rewrites one, e.g. "shorter". */
-    suspend fun regenerate(draftId: Long, adjustment: String?) {
+    /** Tries a failed draft again. */
+    suspend fun retry(draftId: Long) {
         val draft = db.drafts().get(draftId) ?: return
-        val updated = generate(draft, adjustment)
-        if (updated == null) dismiss(draftId) else {
-            db.drafts().update(updated)
-            // Its Send button sends the newest text, so it must never keep showing an older one.
-            if (adjustment == null || notifier.isShowing(draftId)) notifyFor(updated)
+        val updated = generate(draft)
+        if (updated == null) dismiss(draftId) else saveIfOpen(updated, alwaysNotify = true)
+    }
+
+    /**
+     * Rewrites [current], the text the user is looking at, the way they ask, e.g. "yes, but after 6".
+     * Returns the new text, or null if there is none: the AI failed, or the draft was closed meanwhile.
+     */
+    suspend fun rewrite(draftId: Long, current: String, request: String): String? {
+        val draft = db.drafts().get(draftId) ?: return null
+        val updated = generate(draft, request, current)
+        if (updated == null) {
+            dismiss(draftId)
+            return null
         }
+        return updated.text.takeIf { saveIfOpen(updated, alwaysNotify = false) && updated.error == null }
+    }
+
+    /** The AI takes seconds, in which the draft may have been sent, dismissed or replaced by a newer one. */
+    private suspend fun saveIfOpen(updated: Draft, alwaysNotify: Boolean): Boolean = changing.withLock {
+        val status = db.drafts().get(updated.id)?.status
+        if (status != DraftStatus.READY && status != DraftStatus.FAILED) return false
+        db.drafts().update(updated)
+        // Its Send button sends the newest text, so it must never keep showing an older one.
+        if (alwaysNotify || notifier.isShowing(updated.id)) notifyFor(updated)
+        return true
     }
 
     /**
      * Sends [text] through the chat app. Call only from a user tap. Returns false if the chat app
      * no longer accepts a reply from here; nothing was sent then, and the draft stays open.
      */
-    suspend fun send(draftId: Long, text: String): Boolean = sending.withLock {
+    suspend fun send(draftId: Long, text: String): Boolean = changing.withLock {
         val draft = db.drafts().get(draftId) ?: return false
         // A double tap must not send twice.
         if (draft.status == DraftStatus.SENT) return true
@@ -176,12 +207,14 @@ class DraftPipeline(
         notifier.showCouldNotSend(draft, contact.name, identity.channel)
     }
 
-    suspend fun dismiss(draftId: Long) {
+    suspend fun dismiss(draftId: Long) = changing.withLock {
         db.drafts().dismiss(listOf(draftId))
         notifier.cancel(draftId)
     }
 
-    private suspend fun closeOpen(identityId: Long) {
+    private suspend fun closeOpen(identityId: Long) = changing.withLock { closeOpenLocked(identityId) }
+
+    private suspend fun closeOpenLocked(identityId: Long) {
         val open = db.drafts().openIds(identityId)
         db.drafts().dismiss(open)
         open.forEach(notifier::cancel)

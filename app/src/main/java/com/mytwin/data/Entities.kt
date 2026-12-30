@@ -17,6 +17,8 @@ data class Contact(
     val profileEdited: Boolean = false,
     /** How many of the user's own messages the profile was built from. */
     val profileMessageCount: Int = 0,
+    /** Facts the user wrote down about this person, for the AI to use in drafts. */
+    val notes: String? = null,
     val lastSeenAt: Long = 0,
 )
 
@@ -67,6 +69,7 @@ data class Draft(
     val packageName: String,
     /** The unanswered messages, oldest first. */
     val incoming: List<String>,
+    /** When the newest of them came that needs an answer, so not a photo. */
     val incomingAt: Long,
     val intent: String = "",
     val urgency: String = "normal",

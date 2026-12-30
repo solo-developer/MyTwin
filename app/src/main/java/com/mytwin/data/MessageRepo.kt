@@ -175,8 +175,10 @@ class MessageRepo(
     suspend fun link(keepId: Long, otherId: Long) = db.withTransaction {
         if (keepId == otherId) return@withTransaction
         val keep = contacts.contact(keepId) ?: return@withTransaction
+        val other = contacts.contact(otherId) ?: return@withTransaction
         contacts.identitiesOf(otherId).forEach { contacts.update(it.copy(contactId = keepId)) }
         contacts.deleteContact(otherId)
+        contacts.setNotes(keepId, listOfNotNull(keep.notes, other.notes).joinToString("\n").ifEmpty { null })
         // The old profile was built from fewer messages; rebuild unless the user wrote it.
         if (!keep.profileEdited) contacts.setProfile(keepId, null, false, 0)
     }

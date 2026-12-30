@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mytwin.capture.CaptureStore
 import com.mytwin.capture.ReplySender
 import com.mytwin.data.DraftStatus
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 @Composable
@@ -95,12 +96,18 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
     // A new version from the AI replaces the text; typing does not.
     var text by rememberSaveable(draftId, d.draft.text) { mutableStateOf(d.draft.text) }
 
-    fun redo(adjustment: String?) {
+    var request by rememberSaveable(draftId) { mutableStateOf("") }
+
+    fun <T> work(call: suspend () -> T, then: (T) -> Unit) {
         busy = true
         notice = null
         // Runs in the app's scope so leaving the screen doesn't waste the request.
-        val job = graph.scope.launch { graph.pipeline.regenerate(draftId, adjustment) }
-        scope.launch { job.join(); busy = false }
+        val job = graph.scope.async { call() }
+        scope.launch { then(job.await()); busy = false }
+    }
+    fun rewrite(how: String) = work({ graph.pipeline.rewrite(draftId, text, how) }) { new ->
+        // Also needed when the AI returns the stored draft again after the user typed something else.
+        if (new != null) { text = new; request = "" }
     }
 
     Column(
@@ -121,26 +128,27 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
         d.draft.error?.let { ErrorText(it) }
         if (d.draft.status == DraftStatus.FAILED) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !busy, onClick = { redo(null) }) { Text("Try again") }
+                Button(enabled = !busy, onClick = { work({ graph.pipeline.retry(draftId) }) {} }) { Text("Try again") }
                 TextButton({ graph.scope.launch { graph.pipeline.dismiss(draftId) }; onClose() }) { Text("Dismiss") }
             }
             return@Column
         }
 
-        OutlinedTextField(text, { text = it; notice = null }, Modifier.fillMaxWidth(), label = { Text("Your reply") })
+        OutlinedTextField(text, { text = it; notice = null }, Modifier.fillMaxWidth(), enabled = !busy, label = { Text("Your reply") })
         if (d.draft.missingInfo.isNotEmpty()) Text("Fill in: ${d.draft.missingInfo.joinToString("; ")}")
         if (d.draft.lowConfidence) Hint("Low confidence: there isn't enough history with ${d.contactName} yet to match your tone.")
         if (d.draft.contextStale) Hint("Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies.")
 
+        RequestField(request, { request = it }, !busy) { rewrite(request.trim()) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Shorter" to "shorter", "Warmer" to "warmer", "More formal" to "more formal").forEach { (label, how) ->
-                AssistChip({ redo(how) }, { Text(label) }, enabled = !busy)
+                AssistChip({ rewrite(how) }, { Text(label) }, enabled = !busy)
             }
         }
         if (d.draft.alternatives.isNotEmpty()) {
             Text("Other ways to answer", style = MaterialTheme.typography.titleSmall)
             d.draft.alternatives.forEach { alt ->
-                Card(Modifier.fillMaxWidth().clickable { text = alt }) { Text(alt, Modifier.padding(12.dp)) }
+                Card(Modifier.fillMaxWidth().clickable(enabled = !busy) { text = alt }) { Text(alt, Modifier.padding(12.dp)) }
             }
         }
         notice?.let { Text(it) }

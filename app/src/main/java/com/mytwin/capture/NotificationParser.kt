@@ -20,7 +20,13 @@ data class RawNotification(
     val hasReplyAction: Boolean = false,
 )
 
-data class ChatMessage(val text: String, val fromMe: Boolean, val timestamp: Long)
+data class ChatMessage(
+    val text: String,
+    val fromMe: Boolean,
+    val timestamp: Long,
+    /** Only says that a photo, voice note or similar came. Kept as context, but not worth a draft alone. */
+    val isMedia: Boolean = false,
+)
 
 data class IncomingChat(
     val key: String,
@@ -42,15 +48,16 @@ object NotificationParser {
         // Real messages carry either structured messages or an inline reply action.
         if (raw.messages.isEmpty() && !raw.hasReplyAction) return null
 
-        val messages = if (raw.messages.isNotEmpty()) {
-            raw.messages
-                .filter { it.text.isNotBlank() }
-                .map { ChatMessage(it.text.trim(), isOwner(it.sender, raw.ownName), it.timestamp) }
-        } else {
-            val text = raw.text?.trim().orEmpty()
-            if (text.isEmpty()) emptyList() else listOf(ChatMessage(text, false, raw.postedAt))
-        }
-        // The newest line being ours means the notification was refreshed by our own reply.
+        val lines = raw.messages.ifEmpty { listOf(RawMessage(raw.title.orEmpty(), raw.text.orEmpty(), raw.postedAt)) }
+            .filter { it.text.isNotBlank() }
+        // The newest line being ours means the notification was refreshed by our own reply. Checked
+        // before anything is left out, so a hidden reply of ours still counts as an answer.
+        if (lines.isEmpty() || raw.isOwn(lines.last())) return null
+        val messages = lines
+            .filterNot { SensitiveFilter.looksLikeOneTimeCode(it.text) || PlaceholderText.isNotice(it.text, it.sender) }
+            .map {
+                ChatMessage(it.text.trim(), raw.isOwn(it), it.timestamp, PlaceholderText.isMedia(it.text, it.sender))
+            }
         if (messages.isEmpty() || messages.last().fromMe) return null
 
         val otherSenders = raw.messages.mapNotNull { it.sender }
@@ -74,6 +81,9 @@ object NotificationParser {
             messages = messages,
         )
     }
+
+    /** Without structured messages, the only line is always from the other person. */
+    private fun RawNotification.isOwn(line: RawMessage) = messages.isNotEmpty() && isOwner(line.sender, ownName)
 
     private fun isOwner(sender: String?, ownName: String?) =
         sender == null || (ownName != null && sender == ownName)

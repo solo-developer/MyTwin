@@ -67,7 +67,7 @@ fun AiScreen() {
     confirm?.let { id ->
         Confirm(
             "Use ${id.label}?",
-            "For contacts you switched on, new messages, recent conversation and samples of your past replies will be sent to ${id.company}." +
+            "For contacts you switched on, new messages, recent conversation, samples of your past replies and your notes will be sent to ${id.company}." +
                 (state.active?.let { " ${it.label} will no longer be used." } ?: ""),
             "Use ${id.label}", { graph.providers.activate(id); confirm = null }, { confirm = null },
         )

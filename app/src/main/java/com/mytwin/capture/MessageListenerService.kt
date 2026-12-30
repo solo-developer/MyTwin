@@ -31,7 +31,6 @@ class MessageListenerService : NotificationListenerService() {
         val channel = channelOf(sbn)?.takeIf { it in graph.prefs.channels.value } ?: return
         val chat = NotificationParser.parse(sbn.toRaw(channel)) ?: return
         if (chat.isGroup) return
-        if (chat.messages.any { SensitiveFilter.looksLikeOneTimeCode(it.text) }) return
         CaptureStore.put(chat, ReplySender.findReplyAction(sbn.notification))
         graph.pipeline.onIncoming(chat)
     }

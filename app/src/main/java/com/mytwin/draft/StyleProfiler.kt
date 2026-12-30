@@ -7,6 +7,7 @@ import com.mytwin.data.AppDatabase
 import com.mytwin.data.AppPrefs
 import com.mytwin.data.ChatLine
 import com.mytwin.data.Contact
+import com.mytwin.data.GeneralProfile
 
 /** Keeps a description of how the user writes to each person. */
 class StyleProfiler(private val db: AppDatabase, private val prefs: AppPrefs) {
@@ -17,16 +18,25 @@ class StyleProfiler(private val db: AppDatabase, private val prefs: AppPrefs) {
         val own = db.messages().ownCount(contact.id)
         if (contact.profileEdited && contact.styleProfile != null) return Style(contact.styleProfile, false)
         if (own >= MIN_OWN) {
-            val stale = own >= contact.profileMessageCount * 2 && own - contact.profileMessageCount >= REBUILD_AFTER
-            if (contact.styleProfile == null || stale) return Style(rebuild(contact, provider), false)
+            if (contact.styleProfile == null || isStale(own, contact.profileMessageCount)) return Style(rebuild(contact, provider), false)
             return Style(contact.styleProfile, false)
         }
-        prefs.generalProfile?.let { return Style(it, true) }
-        val all = db.messages().ownTexts(SAMPLE)
-        if (all.size < MIN_GENERAL) return Style(null, true)
-        val general = provider.buildStyleProfile(all.map { ReplyExample("", it) })
-        prefs.saveGeneralProfile(general)
-        return Style(general, true)
+        val general = prefs.generalProfile.value
+        val keep = general.text != null && (general.edited || !isStale(db.messages().ownTotal(), general.messageCount))
+        return Style(if (keep) general.text else rebuildGeneral(provider) ?: general.text, true)
+    }
+
+    /** Returns null if the user hasn't written enough yet to people who are switched on. */
+    suspend fun rebuildGeneral(provider: AiProvider): String? {
+        val before = prefs.generalProfile.value
+        val count = db.messages().ownTotal()
+        if (count < MIN_GENERAL) return null
+        val profile = provider.buildStyleProfile(db.messages().ownTexts(SAMPLE).map { ReplyExample("", it) })
+        // The user may have written their own version while the AI was working.
+        val now = prefs.generalProfile.value
+        if (now != before) return now.text
+        prefs.setGeneralProfile(GeneralProfile(profile, edited = false, messageCount = count))
+        return profile
     }
 
     suspend fun rebuild(contact: Contact, provider: AiProvider): String {
@@ -39,9 +49,12 @@ class StyleProfiler(private val db: AppDatabase, private val prefs: AppPrefs) {
     companion object {
         /** Below this, a profile of one person would be mostly guesswork. */
         const val MIN_OWN = 5
-        private const val MIN_GENERAL = 20
+        const val MIN_GENERAL = 20
         private const val REBUILD_AFTER = 30
         private const val SAMPLE = 80
+
+        /** Whether a profile built from [builtFrom] messages is worth building again, now that there are [now]. */
+        private fun isStale(now: Int, builtFrom: Int) = now >= builtFrom * 2 && now - builtFrom >= REBUILD_AFTER
 
         /** The user's messages, each with what it answered. Newest first, like [newestFirst]. */
         fun replyPairs(newestFirst: List<ChatLine>): List<ReplyExample> {

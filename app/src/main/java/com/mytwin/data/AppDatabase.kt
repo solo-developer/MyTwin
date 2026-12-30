@@ -1,6 +1,7 @@
 package com.mytwin.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
@@ -45,6 +46,8 @@ interface ContactDao {
     @Query("UPDATE Contact SET styleProfile = :profile, profileEdited = :edited, profileMessageCount = :count WHERE id = :id")
     suspend fun setProfile(id: Long, profile: String?, edited: Boolean, count: Int)
 
+    @Query("UPDATE Contact SET notes = :notes WHERE id = :id") suspend fun setNotes(id: Long, notes: String?)
+
     @Query("SELECT * FROM Identity") fun watchIdentities(): Flow<List<Identity>>
     @Query("SELECT * FROM Identity WHERE id = :id") suspend fun identity(id: Long): Identity?
     @Query("SELECT * FROM Identity WHERE contactId = :contactId") suspend fun identitiesOf(contactId: Long): List<Identity>
@@ -84,6 +87,13 @@ interface MessageDao {
     )
     suspend fun ownTexts(limit: Int): List<String>
 
+    /** How many messages [ownTexts] could choose from. */
+    @Query(
+        "SELECT COUNT(*) FROM StoredMessage m JOIN Identity i ON i.id = m.identityId JOIN Contact c ON c.id = i.contactId " +
+            "WHERE m.fromMe AND c.enabled",
+    )
+    suspend fun ownTotal(): Int
+
     @Query("SELECT * FROM StoredMessage WHERE identityId = :identityId AND source != 'IMPORT' ORDER BY timestamp, id")
     suspend fun notImported(identityId: Long): List<StoredMessage>
     @Query("DELETE FROM StoredMessage WHERE identityId = :identityId AND source != 'IMPORT'") suspend fun deleteNotImported(identityId: Long)
@@ -112,7 +122,7 @@ interface DraftDao {
     @Update suspend fun update(draft: Draft)
     @Query("SELECT COUNT(*) FROM Draft WHERE chatKey = :chatKey AND incomingAt = :incomingAt") suspend fun countFor(chatKey: String, incomingAt: Long): Int
     @Query("SELECT id FROM Draft WHERE identityId = :identityId AND status IN ('READY', 'FAILED')") suspend fun openIds(identityId: Long): List<Long>
-    @Query("UPDATE Draft SET status = 'DISMISSED' WHERE id IN (:ids)") suspend fun dismiss(ids: List<Long>)
+    @Query("UPDATE Draft SET status = 'DISMISSED' WHERE id IN (:ids) AND status IN ('READY', 'FAILED')") suspend fun dismiss(ids: List<Long>)
 
     /** Drafts the user changed before sending: the best examples of what the AI got wrong. */
     @Query(
@@ -122,7 +132,12 @@ interface DraftDao {
     suspend fun edited(contactId: Long, limit: Int): List<Draft>
 }
 
-@Database(entities = [Contact::class, Identity::class, StoredMessage::class, Draft::class], version = 1)
+@Database(
+    entities = [Contact::class, Identity::class, StoredMessage::class, Draft::class],
+    version = 2,
+    // 2: Contact.notes
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun contacts(): ContactDao

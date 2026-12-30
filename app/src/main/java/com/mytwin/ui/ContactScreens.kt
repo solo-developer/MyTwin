@@ -14,9 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -114,7 +112,6 @@ fun ContactScreen(contactId: Long, onClose: () -> Unit) {
     var linkTo by remember { mutableStateOf<Contact?>(null) }
     var deleting by remember { mutableStateOf(false) }
     val c = contact ?: return
-    var profile by rememberSaveable(contactId, c.styleProfile) { mutableStateOf(c.styleProfile.orEmpty()) }
     val own = identities.filter { it.contactId == contactId }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -123,19 +120,9 @@ fun ContactScreen(contactId: Long, onClose: () -> Unit) {
         Hint("$count messages stored on this phone.")
 
         Section("How you write to ${c.name}") {
-            OutlinedTextField(
-                profile, { profile = it }, Modifier.fillMaxWidth(), minLines = 3,
-                placeholder = { Text("Written by the AI with the first draft, once there are enough messages. You can also write it yourself.") },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (profile.trim() != c.styleProfile.orEmpty()) Button({
-                    graph.scope.launch {
-                        val text = profile.trim().ifEmpty { null }
-                        graph.db.contacts().setProfile(contactId, text, text != null, c.profileMessageCount)
-                    }
-                    status = "Saved. MyTwin won't overwrite your version."
-                }) { Text("Save") }
-                TextButton(enabled = !busy && c.enabled && count > 0, onClick = {
+            SavedText(
+                c.styleProfile, "Written by the AI with the first draft, once there are enough messages. You can also write it yourself.",
+                actions = { TextButton(enabled = !busy && c.enabled && count > 0, onClick = {
                     busy = true
                     status = "Reading your messages..."
                     scope.launch {
@@ -148,9 +135,17 @@ fun ContactScreen(contactId: Long, onClose: () -> Unit) {
                         }
                         busy = false
                     }
-                }) { Text("Build from messages") }
+                }) { Text("Build from messages") } },
+            ) { text ->
+                graph.scope.launch { graph.db.contacts().setProfile(contactId, text, text != null, c.profileMessageCount) }
+                status = if (text != null) "Saved. MyTwin won't overwrite your version." else "Cleared. The AI will write a new one."
             }
             status?.let { Text(it) }
+        }
+
+        Section("Notes about ${c.name}") {
+            Hint("Facts the AI may use in replies to ${c.name}. They are sent to your AI provider with each of these drafts.")
+            SavedText(c.notes, "For example: my sister, lives in Pokhara, two kids.") { graph.scope.launch { graph.db.contacts().setNotes(contactId, it) } }
         }
 
         Section("Chats") {

@@ -32,6 +32,8 @@ android {
             "META-INF/INDEX.LIST", "META-INF/{AL2.0,LGPL2.1}",
         )
     }
+    // Old database versions, for the upgrade test.
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
     testOptions.unitTests.isReturnDefaultValues = true
 }
 
@@ -60,4 +62,5 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.room.testing)
 }

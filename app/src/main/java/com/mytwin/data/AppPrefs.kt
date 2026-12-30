@@ -7,6 +7,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** How the user writes in general, for people with little history. */
+data class GeneralProfile(
+    val text: String? = null,
+    /** The user edited it, so it must not be rebuilt automatically. */
+    val edited: Boolean = false,
+    /** How many of the user's messages existed when it was built. */
+    val messageCount: Int = 0,
+)
+
 class AppPrefs(private val prefs: SharedPreferences) {
     private val _channels = MutableStateFlow(readChannels())
     /** Platforms MyTwin reads. All on by default; contacts are what's off by default. */
@@ -15,8 +24,12 @@ class AppPrefs(private val prefs: SharedPreferences) {
     private val _screenReading = MutableStateFlow(prefs.getBoolean(SCREEN, true))
     val screenReading: StateFlow<Boolean> = _screenReading.asStateFlow()
 
-    /** Built from all the user's messages, for people with little history. */
-    val generalProfile: String? get() = prefs.getString(GENERAL, null)
+    private val _generalProfile = MutableStateFlow(readGeneralProfile())
+    val generalProfile: StateFlow<GeneralProfile> = _generalProfile.asStateFlow()
+
+    private val _aboutMe = MutableStateFlow(prefs.getString(ABOUT_ME, null))
+    /** Facts the user wrote down about themselves, for the AI to use in every draft. */
+    val aboutMe: StateFlow<String?> = _aboutMe.asStateFlow()
 
     fun setChannel(channel: Channel, on: Boolean) {
         prefs.edit { putBoolean(CHANNEL + channel.name, on) }
@@ -28,13 +41,31 @@ class AppPrefs(private val prefs: SharedPreferences) {
         _screenReading.value = on
     }
 
-    fun saveGeneralProfile(value: String) = prefs.edit { putString(GENERAL, value) }
+    fun setGeneralProfile(value: GeneralProfile) {
+        prefs.edit {
+            putString(GENERAL, value.text)
+            putBoolean(GENERAL_EDITED, value.edited)
+            putInt(GENERAL_COUNT, value.messageCount)
+        }
+        _generalProfile.value = value
+    }
+
+    fun setAboutMe(value: String?) {
+        prefs.edit { putString(ABOUT_ME, value) }
+        _aboutMe.value = value
+    }
 
     fun clear() {
         prefs.edit { clear() }
         _channels.value = readChannels()
         _screenReading.value = true
+        _generalProfile.value = readGeneralProfile()
+        _aboutMe.value = null
     }
+
+    private fun readGeneralProfile() = GeneralProfile(
+        prefs.getString(GENERAL, null), prefs.getBoolean(GENERAL_EDITED, false), prefs.getInt(GENERAL_COUNT, 0),
+    )
 
     private fun readChannels() = Channel.entries.filter { prefs.getBoolean(CHANNEL + it.name, true) }.toSet()
 
@@ -42,5 +73,8 @@ class AppPrefs(private val prefs: SharedPreferences) {
         const val CHANNEL = "channel."
         const val SCREEN = "screenReading"
         const val GENERAL = "generalProfile"
+        const val GENERAL_EDITED = "generalProfile.edited"
+        const val GENERAL_COUNT = "generalProfile.messageCount"
+        const val ABOUT_ME = "aboutMe"
     }
 }

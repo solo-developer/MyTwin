@@ -21,10 +21,13 @@ Group chats are ignored. RCS messages are missing from SMS history, because Andr
 
 ## What it does
 
-- **Learns your tone per person.** It builds a short style profile from your past replies, which you can read and rewrite. For people with little history it uses a general profile of how you write.
+- **Learns your tone per person.** It builds a short style profile from your past replies, which you can read and rewrite. For people with little history it uses a general profile of how you write, which you can see and change in **Setup**. Profiles you haven't edited are rebuilt as you write more.
 - **Learns from your edits.** Drafts you changed before sending are used as examples for later ones.
 - **Doesn't guess facts.** If a reply needs something only you know, the draft has a gap like `[time]`, and you fill it in before sending.
+- **Takes direction.** Type what you want to say, like "yes, but after 6", and the draft is rewritten that way in your tone. This also works in the box over the current app.
+- **Uses your notes.** Write down facts about a person in **Contacts**, or about yourself in **Setup**, so drafts have fewer gaps.
 - **Offers choices.** Each draft can come with two alternatives, plus Shorter, Warmer and More formal.
+- **Stays quiet when there is nothing to answer.** Reactions, missed calls, and photos or voice notes without text get no draft. This goes by the English wording chat apps use, so other languages are not caught.
 - **Works over the app you are in.** You can send from the notification or edit in a box on top of the current app. If the chat app no longer accepts a reply, one tap copies the text and opens that app.
 - **Links the same person across apps**, so their chats share tone and context.
 
@@ -66,8 +69,8 @@ One provider is active at a time. If it fails, MyTwin shows the error and never 
 ## Privacy
 
 - Everyone is off by default. Until you switch someone on, MyTwin keeps only their name, not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
-- For people you switch on, new messages, recent conversation and samples of your past replies go to the AI provider you chose. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
-- Messages and drafts stay in the app's private storage and are excluded from Android backups. API keys are also encrypted with the Android Keystore.
+- For people you switch on, new messages, recent conversation, samples of your past replies and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
+- Messages, drafts and notes stay in the app's private storage and are excluded from Android backups. API keys are also encrypted with the Android Keystore.
 - Messages that look like one-time codes are skipped. The check matches common English wording, so it can miss some.
 - The accessibility service only reads. It never taps, types or scrolls, and it skips password fields and half-typed messages.
 - **Setup > Delete all data** removes everything, including API keys.
@@ -82,7 +85,7 @@ You need JDK 17 or later and the Android SDK (platform 36). Android Studio provi
 ./gradlew :app:assembleDebug          # build the app
 ./gradlew :app:installDebug           # install on a phone connected over USB
 ./gradlew :app:testDebugUnitTest      # unit tests
-./gradlew :app:connectedDebugAndroidTest   # device tests; use an emulator
+./gradlew :app:connectedDebugAndroidTest   # device tests; use an emulator. Uninstalls the app afterwards, with its data
 ```
 
 On Windows Command Prompt or PowerShell, use `.\gradlew.bat`.

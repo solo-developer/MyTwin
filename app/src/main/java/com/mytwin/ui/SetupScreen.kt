@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,9 +37,12 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mytwin.ai.AiException
 import com.mytwin.capture.CaptureStore
 import com.mytwin.capture.Channel
 import com.mytwin.capture.MessageListenerService
+import com.mytwin.data.GeneralProfile
+import com.mytwin.draft.StyleProfiler
 import com.mytwin.screen.ReadResult
 import com.mytwin.screen.ScreenStore
 import kotlinx.coroutines.launch
@@ -113,6 +117,7 @@ fun SetupScreen() {
             }
             Hint("If a setting is greyed out, open MyTwin's App info, tap the menu and choose \"Allow restricted settings\".")
         }
+        AboutYou()
         Section("Platforms") {
             Channel.entries.forEach { ch -> SwitchRow(ch.label, ch in channels) { graph.prefs.setChannel(ch, it) } }
             SwitchRow("Read open chats", screenReading, graph.prefs::setScreenReading)
@@ -127,6 +132,45 @@ fun SetupScreen() {
         "Delete all data?", "This removes every contact, message, draft, style profile, setting and API key from MyTwin. Your chat apps are not affected.",
         "Delete everything", { deleting = false; graph.scope.launch { graph.deleteEverything() } }, { deleting = false },
     )
+}
+
+@Composable
+private fun AboutYou() {
+    val graph = graph()
+    val scope = rememberCoroutineScope()
+    val aboutMe by graph.prefs.aboutMe.collectAsStateWithLifecycle()
+    val general by graph.prefs.generalProfile.collectAsStateWithLifecycle()
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    Section("Notes about you") {
+        Hint("Facts the AI may use in replies to anyone. They are sent to your AI provider with every draft, so leave out what only some people should know.")
+        SavedText(aboutMe, "For example: I work until 6 on weekdays, and I don't drive.", onSave = graph.prefs::setAboutMe)
+    }
+    Section("How you write in general") {
+        Hint("Used for people MyTwin has little history with.")
+        SavedText(
+            general.text, "Written by the AI when it's first needed, once there are enough messages. You can also write it yourself.",
+            actions = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    status = "Reading your messages..."
+                    scope.launch {
+                        status = try {
+                            if (graph.profiler.rebuildGeneral(graph.providers.active()) != null) "Profile updated."
+                            else "Not enough messages yet. It needs ${StyleProfiler.MIN_GENERAL} of yours to people you switched on."
+                        } catch (e: AiException) {
+                            e.message
+                        }
+                        busy = false
+                    }
+                }) { Text("Build from messages") }
+            },
+        ) { text ->
+            graph.prefs.setGeneralProfile(GeneralProfile(text, edited = text != null, messageCount = general.messageCount))
+            status = if (text != null) "Saved. MyTwin won't overwrite your version." else "Cleared. The AI will write a new one."
+        }
+        status?.let { Text(it) }
+    }
 }
 
 /** Shows whether open chats are read correctly, and saves masked layouts for building new readers. */

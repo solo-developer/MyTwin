@@ -12,12 +12,15 @@ import com.mytwin.capture.Channel
 import com.mytwin.data.Contact
 import com.mytwin.data.DraftStatus
 import com.mytwin.data.DraftWithName
+import com.mytwin.data.GeneralProfile
 import com.mytwin.debug.FakeReplyReceiver
 import com.mytwin.history.ImportedChat
 import com.mytwin.history.ImportedLine
 import com.mytwin.screen.ScreenChat
 import com.mytwin.screen.ScreenMessage
 import com.mytwin.ui.EditReplyActivity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
@@ -107,12 +110,12 @@ class DraftFlowTest {
         assertEquals("Couldn't reach it.", d.draft.error)
 
         app.ai.failure = null
-        runBlocking { app.graph.pipeline.regenerate(d.draft.id, null) }
+        runBlocking { app.graph.pipeline.retry(d.draft.id) }
         assertEquals(DraftStatus.READY, open().single().draft.status)
 
         // A failed "shorter" keeps the draft we already had.
         app.ai.failure = AiException(AiException.Kind.OFFLINE, "Couldn't reach it.")
-        runBlocking { app.graph.pipeline.regenerate(d.draft.id, "shorter") }
+        runBlocking { app.graph.pipeline.rewrite(d.draft.id, d.draft.text, "shorter") }
         assertEquals("Yes, 6pm!", open().single().draft.text)
         assertEquals(DraftStatus.READY, open().single().draft.status)
     }
@@ -210,9 +213,108 @@ class DraftFlowTest {
         val d = awaitDraft("Dinner?")
         awaitShown()
         app.ai.draft = "6!"
-        runBlocking { app.graph.pipeline.regenerate(d.draft.id, "shorter") }
+        runBlocking { app.graph.pipeline.rewrite(d.draft.id, d.draft.text, "shorter") }
         awaitShown { it.body() == "6!" }.actions.first().actionIntent.send()
         assertTrue(app.waitFor { FakeReplyReceiver.replies.toList() == listOf<Pair<String?, String?>>("Asha" to "6!") })
+    }
+
+    /** Starts a rewrite, runs [during] while the AI is still working, and returns what the rewrite gave. */
+    private fun rewriteWhile(d: DraftWithName, during: () -> Unit): String? = runBlocking {
+        val hold = CompletableDeferred<Unit>()
+        val before = app.ai.requests.size
+        app.ai.hold = hold
+        val rewrite = async(Dispatchers.IO) { app.graph.pipeline.rewrite(d.draft.id, d.draft.text, "shorter") }
+        assertTrue(app.waitFor { app.ai.requests.size > before })
+        app.ai.hold = null
+        during()
+        hold.complete(Unit)
+        rewrite.await()
+    }
+
+    @Test fun aSentDraftStaysSentWhenARewriteFinishesLate() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        val d = awaitDraft("Dinner?")
+        awaitShown()
+        assertNull(rewriteWhile(d) { runBlocking { assertTrue(app.graph.pipeline.send(d.draft.id, "yep")) } })
+        val after = runBlocking { db.drafts().get(d.draft.id)!! }
+        assertEquals(DraftStatus.SENT, after.status)
+        assertEquals("yep", after.finalText)
+        assertNull("no notification may offer to send it again", shown())
+        runBlocking { app.graph.pipeline.dismiss(d.draft.id) }
+        assertEquals(DraftStatus.SENT, runBlocking { db.drafts().get(d.draft.id)!! }.status)
+    }
+
+    @Test fun aReplacedDraftIsNotRevivedByALateRewrite() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        val d = awaitDraft("Dinner?")
+        assertNull(rewriteWhile(d) { app.post(Channel.WHATSAPP, "Asha", "Or lunch?"); awaitDraft("Or lunch?") })
+        assertEquals("Or lunch?", open().single().draft.incoming.last())
+    }
+
+    @Test fun requestInTheEditBoxRewritesWhatIsInIt() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        awaitDraft("Dinner?")
+        tapEdit(awaitShown())
+        type("Yes, 7pm!")
+        app.ai.draft = "yep but after 6"
+        val request = node("request box") { it.isEditable && it.text?.toString() != "Yes, 7pm!" }
+        request.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "yes, but after 6")
+        })
+        assertTrue(app.waitFor { button("Rewrite").isEnabled })
+        button("Rewrite").performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue(app.waitFor { field().text?.toString() == "yep but after 6" })
+        val prompt = app.ai.draftRequests.last().user
+        assertTrue(prompt, prompt.contains("Previous draft: \"Yes, 7pm!\"") && prompt.contains("Request: \"yes, but after 6\""))
+        assertEquals("rewriting must not send", 0, FakeReplyReceiver.replies.size)
+        assertEquals("yep but after 6", open().single().draft.text)
+    }
+
+    @Test fun mediaAloneGetsNoDraftAndDoesNotRepeatOne() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "📷 Photo")
+        assertTrue(app.waitFor { texts("Asha").last() == "<📷 Photo" })
+        Thread.sleep(800)
+        assertEquals(0, app.ai.requests.size)
+        app.post(Channel.WHATSAPP, "Asha", "Nice?")
+        awaitDraft("Nice?")
+        assertTrue(app.ai.draftRequests.single().user.contains("📷 Photo"))
+    }
+
+    @Test fun notesReachOnlyTheRightDraftsAndSurviveLinking() {
+        val asha = known("Asha")
+        val ben = known("Ben", Channel.MESSENGER)
+        runBlocking { db.contacts().setNotes(asha, "my sister"); db.contacts().setNotes(ben, "from work") }
+        app.graph.prefs.setAboutMe("I work until 6")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        awaitDraft("Dinner?")
+        val prompt = app.ai.draftRequests.last().user
+        assertTrue(prompt.contains("my sister") && prompt.contains("I work until 6"))
+        assertFalse(prompt.contains("from work"))
+        runBlocking { app.graph.repo.link(asha, ben) }
+        assertEquals("my sister\nfrom work", contact("Asha").notes)
+    }
+
+    @Test fun generalProfileFollowsNewMessagesButNotOverTheUsersOwn() = runBlocking {
+        val profiler = app.graph.profiler
+        val prefs = app.graph.prefs
+        val stranger = Contact(name = "Stranger", enabled = true).let { it.copy(id = db.contacts().insert(it)) }
+        repeat(4) { known("Early $it") }
+        assertEquals("Short and casual.", profiler.styleFor(stranger, app.ai).profile)
+        assertEquals(24, prefs.generalProfile.value.messageCount)
+        profiler.styleFor(stranger, app.ai)
+        assertEquals("not rebuilt without enough new messages", 1, app.ai.requests.size)
+        repeat(5) { known("Later $it") }
+        profiler.styleFor(stranger, app.ai)
+        assertEquals(2, app.ai.requests.size)
+        assertEquals(54, prefs.generalProfile.value.messageCount)
+
+        prefs.setGeneralProfile(GeneralProfile("Mine.", edited = true, messageCount = 0))
+        assertEquals("Mine.", profiler.styleFor(stranger, app.ai).profile)
+        assertEquals(2, app.ai.requests.size)
     }
 
     @Test fun replyTypedInTheChatAppIsLearnedAndClosesTheDraft() {
@@ -269,8 +371,10 @@ class DraftFlowTest {
         app.post(Channel.WHATSAPP, "Asha", "Bye?")
         awaitDraft("Bye?")
         app.graph.providers.save(ProviderId.CLAUDE, "sk", "m", "")
+        app.graph.prefs.setAboutMe("private")
         app.graph.deleteEverything()
         assertTrue(contacts().isEmpty() && open().isEmpty())
+        assertNull(app.graph.prefs.aboutMe.value)
         db.query("SELECT (SELECT COUNT(*) FROM StoredMessage) + (SELECT COUNT(*) FROM Draft)", null).use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
         assertFalse(app.graph.providers.state.value.configs.getValue(ProviderId.CLAUDE).hasKey)
     }
