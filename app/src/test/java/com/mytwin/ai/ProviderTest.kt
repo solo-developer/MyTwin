@@ -21,10 +21,10 @@ class ProviderTest {
     private fun ok(content: String, finish: String = "stop") =
         MockResponse().setBody("""{"choices":[{"finish_reason":"$finish","message":{"role":"assistant","content":"$content"}}]}""")
 
-    private fun <T> server(vararg r: MockResponse, key: String? = "k", block: suspend (MockWebServer, AiProvider) -> T) = MockWebServer().use {
+    private fun <T> server(vararg r: MockResponse, key: String? = "k", id: ProviderId = ProviderId.OPENAI, block: suspend (MockWebServer, AiProvider) -> T) = MockWebServer().use {
         r.forEach(it::enqueue)
         it.start()
-        runBlocking { block(it, OpenAiCompatibleProvider("Test", it.url("/v1").toString(), key, "some-model")) }
+        runBlocking { block(it, OpenAiCompatibleProvider("Test", it.url("/v1").toString(), key, "some-model", id.takesSchema, id.effort)) }
     }
 
     @Test fun sendsStandardRequest() = server(ok(draft)) { s, p ->
@@ -35,7 +35,19 @@ class ProviderTest {
         val body = Json.parseToJsonElement(r.body.readUtf8()).jsonObject
         assertEquals("some-model", body["model"]!!.jsonPrimitive.content)
         assertEquals("json_schema", body["response_format"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        assertFalse("reasoning_effort" in body)
         assertEquals("user", body["messages"]!!.jsonArray[1].jsonObject["content"]!!.jsonPrimitive.content)
+    }
+
+    /** DeepSeek rejects json_schema, and may answer with spaces only. */
+    @Test fun deepSeekGetsPlainJsonMode() = server(ok("  "), ok(draft), id = ProviderId.DEEPSEEK) { s, p ->
+        assertEquals("Yes!", p.draftReply("sys", "user").draft)
+        val body = Json.parseToJsonElement(s.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("""{"type":"json_object"}""", body["response_format"].toString())
+        assertEquals("low", body["reasoning_effort"]!!.jsonPrimitive.content)
+        // Its JSON mode needs the format spelled out in the prompt.
+        assertTrue(body["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content.contains("missingInfo"))
+        assertEquals(2, s.requestCount)
     }
 
     @Test fun toleratesCodeBlockAndNoKey() = server(ok("```json\\n$draft\\n```"), key = null) { s, p ->
@@ -61,6 +73,8 @@ class ProviderTest {
             assertThrows(AiException::class.java) { runBlocking { p.completeJson(AiRequest("s", "u", DraftReply.schema)) } }.kind
         }
         assertEquals(AiException.Kind.BAD_KEY, kind(MockResponse().setResponseCode(401)))
+        assertEquals(AiException.Kind.BAD_KEY, kind(MockResponse().setResponseCode(400).setBody("""{"error":"Incorrect API key provided."}""")))
+        assertEquals(AiException.Kind.OTHER, kind(MockResponse().setResponseCode(400).setBody("""{"error":"Bad field"}""")))
         assertEquals(AiException.Kind.RATE_LIMITED, kind(MockResponse().setResponseCode(429)))
         assertEquals(AiException.Kind.OTHER, kind(MockResponse().setBody("<html>")))
         assertEquals(AiException.Kind.REFUSED, kind(ok("", "content_filter")))

@@ -88,6 +88,13 @@ private fun ProviderForm(config: ProviderConfig) {
         ProviderId.CLAUDE -> Hint("Create a key at platform.claude.com. Claude Opus 5.6 requires Anthropic to keep requests for 30 days.")
         ProviderId.OPENAI -> Hint("Create a key at platform.openai.com and enter the model you want to use.")
         ProviderId.GEMINI -> Hint("Create a key at aistudio.google.com and enter the model you want to use.")
+        ProviderId.DEEPSEEK -> Hint(
+            "Create a key at platform.deepseek.com. deepseek-v4-pro is the stronger, more expensive model. " +
+                "DeepSeek's privacy policy says it stores data in China and may use it to train its models.",
+        )
+        ProviderId.GROK -> Hint(
+            "Create a key at console.x.ai. grok-4.3 costs less than grok-4.7. Requests are kept for 30 days.",
+        )
         ProviderId.CUSTOM -> Hint("Any server with an OpenAI-compatible address, such as Ollama on your PC: http://192.168.1.10:11434/v1")
     }
     if (config.id == ProviderId.CUSTOM) {

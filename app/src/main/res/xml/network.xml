@@ -9,5 +9,7 @@
         <domain includeSubdomains="true">anthropic.com</domain>
         <domain includeSubdomains="true">openai.com</domain>
         <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">deepseek.com</domain>
+        <domain includeSubdomains="true">grok.com</domain>
     </domain-config>
 </network-security-config>

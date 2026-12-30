@@ -72,9 +72,13 @@ You need a phone with Android 12 or later, and an AI provider.
 | Claude | API key |
 | OpenAI | API key and model name |
 | Gemini | API key and model name |
+| DeepSeek | API key. Starts with `deepseek-flash` |
+| Grok | API key. Starts with `grok-4.7` |
 | Custom server | Address and model name of any OpenAI-compatible server, such as Ollama. The key is optional |
 
 One provider is active at a time. If it fails, MyTwin shows the error and never switches to another. Plain `http` addresses are accepted only for your home network.
+
+DeepSeek's privacy policy says it stores data in China and may use it to train its models. The Grok API keeps requests for 30 days.
 
 ### Import past chats
 

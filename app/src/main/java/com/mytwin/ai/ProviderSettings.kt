@@ -7,10 +7,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.net.URI
 
-enum class ProviderId(val label: String, val company: String, val defaultModel: String, val baseUrl: String?) {
+enum class ProviderId(
+    val label: String, val company: String, val defaultModel: String, val baseUrl: String?,
+    /** Whether the server can enforce a JSON schema, or only promises some JSON. */
+    val takesSchema: Boolean = true,
+    /** Set for models that otherwise think at length, which is slow for a short reply. */
+    val effort: String? = null,
+) {
     CLAUDE("Claude", "Anthropic", ClaudeProvider.DEFAULT_MODEL, null),
     OPENAI("OpenAI", "OpenAI", "", "https://api.openai.com/v1"),
     GEMINI("Gemini", "Google", "", "https://generativelanguage.googleapis.com/v1beta/openai"),
+    DEEPSEEK("DeepSeek", "DeepSeek", "deepseek-flash", "https://api.deepseek.com", takesSchema = false, effort = "low"),
+    GROK("Grok", "SpaceXSI (xAI)", "grok-4.7", "https://api.grok.com/v1", effort = "low"),
     CUSTOM("Custom server", "the server you enter", "", null),
 }
 
@@ -69,7 +77,7 @@ class ProviderSettings(private val prefs: SharedPreferences, private val vault: 
         }
         return when (id) {
             ProviderId.CLAUDE -> ClaudeProvider(key!!, config.model)
-            else -> OpenAiCompatibleProvider(id.label, id.baseUrl ?: config.url, key, config.model)
+            else -> OpenAiCompatibleProvider(id.label, id.baseUrl ?: config.url, key, config.model, id.takesSchema, id.effort)
         }
     }
 

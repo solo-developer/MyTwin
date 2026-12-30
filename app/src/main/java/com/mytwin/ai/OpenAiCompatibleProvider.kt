@@ -25,28 +25,31 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.time.Duration
 
-/** OpenAI, Gemini and self-hosted servers such as Ollama, which share the chat completions format. */
+/** OpenAI, Gemini, DeepSeek, Grok and self-hosted servers such as Ollama, which share the chat completions format. */
 class OpenAiCompatibleProvider(
     private val label: String,
     private val baseUrl: String,
     private val apiKey: String?,
     private val model: String,
+    private val takesSchema: Boolean = true,
+    private val effort: String? = null,
 ) : AiProvider {
 
     override suspend fun completeJson(request: AiRequest): String {
         val body = buildJsonObject {
             put("model", model)
+            effort?.let { put("reasoning_effort", it) }
             putJsonArray("messages") {
                 addJsonObject {
                     put("role", "system")
-                    // Small local models follow the format better when they can also read it.
+                    // Needed where the schema can't be enforced, and small local models follow it better too.
                     put("content", "${request.system}\n\nAnswer only with JSON matching this schema:\n${request.schema}")
                 }
                 addJsonObject { put("role", "user"); put("content", request.user) }
             }
             putJsonObject("response_format") {
-                put("type", "json_schema")
-                putJsonObject("json_schema") {
+                put("type", if (takesSchema) "json_schema" else "json_object")
+                if (takesSchema) putJsonObject("json_schema") {
                     put("name", "answer")
                     put("strict", true)
                     put("schema", request.schema)
@@ -66,7 +69,7 @@ class OpenAiCompatibleProvider(
             Log.w("MyTwin", "$label request failed: ${e.javaClass.simpleName}: ${e.message}")
             throw AiException(Kind.OFFLINE, "Couldn't reach $label. Check your connection.", e)
         }
-        if (status !in 200..299) throw errorFor(status)
+        if (status !in 200..299) throw errorFor(status, text)
         return readAnswer(text)
     }
 
@@ -84,8 +87,14 @@ class OpenAiCompatibleProvider(
         }
     }
 
+    private fun errorFor(status: Int, text: String) = when {
+        // Grok and Gemini answer a wrong key with 400, which can also mean a wrong setting.
+        status == 401 || status == 403 || (status == 400 && text.contains("API key", ignoreCase = true)) ->
+            AiException(Kind.BAD_KEY, "$label rejected the API key.")
+        else -> errorFor(status)
+    }
+
     private fun errorFor(status: Int) = when (status) {
-        401, 403 -> AiException(Kind.BAD_KEY, "$label rejected the API key.")
         402 -> AiException(Kind.NO_CREDIT, "Your $label account is out of credit.")
         404 -> AiException(Kind.OTHER, "$label has no model called \"$model\", or the address is wrong.")
         429 -> AiException(Kind.RATE_LIMITED, "$label's limit was reached, or the account has no credit.")
