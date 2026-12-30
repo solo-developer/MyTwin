@@ -4,12 +4,17 @@ import android.app.Application
 import android.content.Context
 import com.mytwin.ai.AiProvider
 import com.mytwin.ai.ProviderSettings
+import com.mytwin.backup.Backup
 import com.mytwin.capture.CaptureStore
 import com.mytwin.data.AppDatabase
 import com.mytwin.data.AppPrefs
+import com.mytwin.data.EndedAway
 import com.mytwin.data.MessageRepo
+import com.mytwin.draft.AwayRecap
 import com.mytwin.draft.DraftNotifier
 import com.mytwin.draft.DraftPipeline
+import com.mytwin.draft.QuietAlarms
+import com.mytwin.draft.Reminders
 import com.mytwin.draft.SendLater
 import com.mytwin.draft.StyleProfiler
 import com.mytwin.screen.ScreenStore
@@ -17,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -45,12 +51,32 @@ class AppGraph(
     val profiler = StyleProfiler(db, prefs)
     val notifier = DraftNotifier(context)
     val sendLater = SendLater(context)
+    val alarms = QuietAlarms(context)
+    val recap = AwayRecap(db, repo)
+    val reminders = Reminders(db, prefs, notifier, provider ?: providers::active)
     val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, { prefs.aboutMe.value },
-        prefs::away, sendLater, { it in prefs.channels.value }, waitMs)
+        prefs::away, sendLater, reminders, { it in prefs.channels.value }, { prefs.reminders.value.unanswered }, waitMs)
+
+    val backup = Backup(db, prefs, pipeline)
 
     init {
         // Also brings the notification back after a restart.
         scope.launch { combine(prefs.activeAway, prefs.awayNotes) { _, _ -> prefs.away() }.collect(notifier::showAway) }
+        scope.launch { prefs.activeAway.collect { alarms.set(QuietAlarms.AWAY_OVER, it?.until) } }
+        scope.launch { db.reminders().watchNext().distinctUntilChanged().collect { alarms.set(QuietAlarms.REMIND, it) } }
+        scope.launch { prefs.endedAway.collect { if (it == null) notifier.cancelRecap() else announce(it) } }
+    }
+
+    /** Tells the user what happened while they were away, once. Called by the alarm, and by whatever else notices that the time is up. */
+    suspend fun endAwayIfOver() {
+        prefs.endAwayIfOver()
+        prefs.endedAway.value?.let { announce(it) }
+    }
+
+    private suspend fun announce(ended: EndedAway) {
+        if (!prefs.announceEndedAway(ended)) return
+        db.contacts().enabledSms().forEach { repo.syncSms(it) }
+        notifier.showRecap(recap.load(ended))
     }
 
     suspend fun setContactEnabled(contactId: Long, on: Boolean) {
@@ -59,7 +85,9 @@ class AppGraph(
     }
 
     suspend fun deleteContact(contactId: Long) {
-        db.contacts().identitiesOf(contactId).flatMap { db.drafts().open(it.id) }.forEach { pipeline.forget(it.id) }
+        val identities = db.contacts().identitiesOf(contactId)
+        identities.flatMap { db.drafts().open(it.id) }.forEach { pipeline.forget(it.id) }
+        identities.flatMap { db.reminders().promisesTo(it.id) }.forEach { notifier.cancelPromise(it.id) }
         db.contacts().deleteContact(contactId)
     }
 

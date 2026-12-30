@@ -24,6 +24,8 @@ object ReplySender {
     fun send(context: Context, chatKey: String, text: String): Boolean {
         require(text.isNotBlank()) { "Refusing to send an empty reply" }
         val action = CaptureStore.replyAction(chatKey) ?: return false
+        // Before sending: the chat app may take its notification away at once.
+        CaptureStore.markReplied(chatKey)
         return fillAndSend(context, action, text)
     }
 
@@ -46,9 +48,19 @@ object ReplySender {
     fun copyAndOpen(context: Context, packageName: String, text: String): Boolean {
         context.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("MyTwin draft", text))
+        return open(context, packageName)
+    }
+
+    private fun open(context: Context, packageName: String): Boolean {
         val launch = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return false
         context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return true
+    }
+
+    /** Opens the chat app itself: Android offers no way to open one chat in it. */
+    fun openApp(context: Context, channel: Channel): Boolean {
+        val packages = if (channel == Channel.SMS) listOfNotNull(Channel.defaultSmsPackage(context)) else channel.packages
+        return packages.any { open(context, it) }
     }
 }

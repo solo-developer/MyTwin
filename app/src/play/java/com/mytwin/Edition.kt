@@ -11,7 +11,8 @@ import com.mytwin.history.SmsHistory
  * Google Play checks what an app contains. See docs/play-release.md before adding anything here.
  */
 object Edition {
-    val channels: Set<Channel> = Channel.entries.toSet() - Channel.SMS
+    /** Teams needs a check on a real phone first, and then a place in the consent screen and privacy policy. */
+    val channels: Set<Channel> = Channel.entries.toSet() - setOf(Channel.SMS, Channel.TEAMS)
 
     /** Whether the accessibility service is part of this edition. */
     val readsOpenChats = false

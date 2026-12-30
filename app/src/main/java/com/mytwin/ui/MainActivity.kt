@@ -31,6 +31,8 @@ import com.mytwin.capture.MessageListenerService
 class MainActivity : ComponentActivity() {
     /** Set when a draft notification was tapped. */
     private var requestedDraft by mutableStateOf<Long?>(null)
+    /** Set when a notification about all drafts was tapped. */
+    private var showDrafts by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +49,7 @@ class MainActivity : ComponentActivity() {
                 var awayId by rememberSaveable { mutableStateOf<Long?>(null) }
                 var privacy by rememberSaveable { mutableStateOf(false) }
                 requestedDraft?.let { draftId = it; contactId = null; awayId = null; privacy = false; tab = 0; requestedDraft = null }
+                if (showDrafts) { draftId = null; contactId = null; awayId = null; privacy = false; tab = 0; showDrafts = false }
                 BackHandler(draftId != null || contactId != null || awayId != null || privacy) {
                     if (draftId != null) draftId = null else if (contactId != null) contactId = null else if (awayId != null) awayId = null else privacy = false
                 }
@@ -101,12 +104,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         requestedDraft = intent.draftId()
+        showDrafts = intent.getBooleanExtra(EXTRA_SHOW_DRAFTS, false)
     }
 
     private fun Intent.draftId() = getLongExtra(EXTRA_DRAFT, -1).takeIf { it >= 0 }
 
     companion object {
         const val EXTRA_DRAFT = "draft"
+        const val EXTRA_SHOW_DRAFTS = "drafts"
         const val TAB_CONTACTS = 1
         const val TAB_AI = 2
         const val TAB_SETUP = 3

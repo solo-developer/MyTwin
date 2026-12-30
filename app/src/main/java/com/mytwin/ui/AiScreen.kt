@@ -73,7 +73,7 @@ fun AiScreen() {
     confirm?.let { id ->
         Confirm(
             "Use ${id.label}?",
-            "For contacts you switched on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes will be sent to ${id.company}." +
+            "For contacts you switched on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes will be sent to ${id.company}. Emails and phone numbers are hidden first, but one written in an unusual way can be missed." +
                 (state.active?.let { " ${it.label} will no longer be used." } ?: "") +
                 (if (Edition.needsConsent) " You can stop this at any time with \"Turn off AI drafting\"." else ""),
             if (Edition.needsConsent) "I agree" else "Use ${id.label}", { graph.providers.activate(id); confirm = null }, { confirm = null },

@@ -1,5 +1,6 @@
 package com.mytwin.ui
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import com.mytwin.capture.ReplySender
 import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
 import com.mytwin.data.DraftWithName
+import com.mytwin.data.PromiseWithName
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
@@ -63,12 +65,14 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onAway: (Long) -> Unit, onSetup: (Int) 
     val listening by CaptureStore.listenerConnected.collectAsStateWithLifecycle()
 
     val imported by remember(graph) { graph.db.messages().watchAnyImported() }.collectAsState(false)
+    val promises by remember(graph) { graph.db.reminders().watchPromises() }.collectAsState(emptyList())
     val someoneOn = contacts?.any { it.enabled }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             val waiting = drafts?.size ?: 0
             ScreenTitle("Drafts", if (waiting == 0) null else if (waiting == 1) "1 reply waiting for you" else "$waiting replies waiting for you")
         }
+        item { AwayRecapCard(onOpen) }
         item { AwayNotes(onAway) }
         if (!listening || providers.active == null || someoneOn == false) item {
             Section("Finish setting up") {
@@ -88,6 +92,28 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onAway: (Long) -> Unit, onSetup: (Int) 
             EmptyState(TwinIcons.Chats, "No drafts waiting", "When someone you switched on messages you, a reply in your own words appears here.")
         }
         items(drafts.orEmpty(), key = { it.draft.id }) { d -> DraftCard(d, Modifier.animateItem()) { onOpen(d.draft.id) } }
+        if (promises.isNotEmpty()) item { Promises(promises) }
+    }
+}
+
+@Composable
+private fun Promises(promises: List<PromiseWithName>) {
+    val graph = graph()
+    val context = LocalContext.current
+    Section("Things you promised") {
+        promises.forEach { p ->
+            val at = DateUtils.formatDateTime(
+                context, p.reminder.dueAt,
+                DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_ALL,
+            )
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.reminder.text, style = MaterialTheme.typography.bodyLarge)
+                    Hint("${p.contactName}, ${if (p.reminder.shownAt == null) "reminder $at" else "reminded $at"}")
+                }
+                TextButton({ graph.scope.launch { graph.reminders.done(p.reminder.id) } }) { Text("Done") }
+            }
+        }
     }
 }
 
@@ -215,7 +241,8 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
                     if (d.draft.missingInfo.isNotEmpty()) Note("Fill in: ${d.draft.missingInfo.joinToString("; ")}", NoteKind.NEEDS_YOU)
                     if (d.draft.lowConfidence) Hint("Low confidence: there isn't enough history with ${d.contactName} yet to match your tone.")
                     if (d.draft.contextStale) Hint(
-                        if (Edition.readsOpenChats) "Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies."
+                        if (d.channel.isWork) "Context may be incomplete: MyTwin can't see replies you wrote in ${d.channel.label} itself."
+                        else if (Edition.readsOpenChats) "Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies."
                         else "Context may be incomplete: MyTwin can't see replies you wrote in ${d.channel.label} itself. Importing the chat again adds them.",
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

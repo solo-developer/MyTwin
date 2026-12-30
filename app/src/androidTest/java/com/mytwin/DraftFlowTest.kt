@@ -91,6 +91,24 @@ class DraftFlowTest {
         assertTrue(app.ai.draftRequests.last().user.contains(""""owner_sent":"yep 6!""""))
     }
 
+    @Test fun contactDetailsStayOnThePhone() {
+        known("Asha")
+        app.ai.draft = "Will call [number 1] and write to [email 1]"
+        val text = "Call Ben on +977 984-1234567 or ben@example.com"
+        app.post(Channel.WHATSAPP, "Asha", text)
+        val d = awaitDraft(text)
+        assertEquals("Will call +977 984-1234567 and write to ben@example.com", d.draft.text)
+        assertFalse("nothing to fill in", d.draft.needsInput)
+        assertTrue(app.ai.draftRequests.single().user.contains("Call Ben on [number 1] or [email 1]"))
+
+        // Someone who isn't saved in the phone's contacts has a number for a name.
+        app.post(Channel.WHATSAPP, "+977 980-7654321", "Hello")
+        assertTrue(app.waitFor { contacts().any { it.name == "+977 980-7654321" } })
+        runBlocking { app.graph.setContactEnabled(contact("+977 980-7654321").id, true) }
+        awaitDraft("Hello")
+        app.ai.requests.forEach { r -> listOf("1234567", "7654321", "@example").forEach { assertFalse(r.user, r.user.contains(it)) } }
+    }
+
     @Test fun quickMessagesMakeOneDraft() {
         known("Asha")
         listOf("hey", "you there?", "dinner?").forEach { app.post(Channel.WHATSAPP, "Asha", it); Thread.sleep(60) }

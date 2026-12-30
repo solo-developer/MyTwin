@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -127,8 +129,10 @@ fun SetupScreen(onPrivacy: () -> Unit) {
             Hint("If a setting is greyed out, open MyTwin's App info, tap the menu and choose \"Allow restricted settings\".")
         }
         AboutYou()
+        ReminderSettings()
         Section("Platforms") {
             Edition.channels.forEach { ch -> SwitchRow(ch.label, ch in channels) { graph.prefs.setChannel(ch, it) } }
+            if (Channel.TEAMS in Edition.channels) Hint("Teams is off until you switch it on. Messages from people you switch on go to your AI provider, so check that your work or school allows it.")
             if (Edition.readsOpenChats) SwitchRow("Read open chats", screenReading, graph.prefs::setScreenReading)
         }
         if (Edition.readsOpenChats) ScreenCheck()
@@ -136,6 +140,7 @@ fun SetupScreen(onPrivacy: () -> Unit) {
             Text("MyTwin has no server, so we can't see your messages. They are stored on this phone, and only the AI provider you choose receives them, to write drafts.")
             TextButton(onPrivacy) { Text("Where your messages go") }
             PrivacyPolicyLink()
+            BackupButtons()
             TextButton({ deleting = true }) { Text("Delete all data", color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -184,6 +189,24 @@ private fun AboutYou() {
     }
 }
 
+@Composable
+private fun ReminderSettings() {
+    val prefs = graph().prefs
+    val choice by prefs.reminders.collectAsStateWithLifecycle()
+    Section("Reminders") {
+        SwitchRow("Messages you haven't answered", choice.unanswered) { prefs.setReminders(choice.copy(unanswered = it)) }
+        if (choice.unanswered) Row(Modifier.selectableGroup(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Hint("Remind me after")
+            listOf(1, 3, 6).forEach { h ->
+                FilterChip(choice.afterHours == h, { prefs.setReminders(choice.copy(afterHours = h)) }, { Text("$h h") })
+            }
+        }
+        Hint("Once for each draft, sooner if it is urgent, and never between 22:00 and 8:00. If MyTwin can't tell whether you answered in the chat app, it stays quiet.")
+        SwitchRow("Things you promised", choice.promises) { prefs.setReminders(choice.copy(promises = it)) }
+        Hint("After each reply you send from MyTwin, your AI provider is asked whether you promised something, such as \"I'll send it tonight\". That is one more small request each time.")
+    }
+}
+
 /** Shows whether open chats are read correctly, and saves masked layouts for building new readers. */
 @Composable
 private fun ScreenCheck() {
@@ -193,7 +216,7 @@ private fun ScreenCheck() {
     Section("Check chat reading") {
         Text("Open a one-to-one chat in each app, then come back here.")
         SwitchRow("Save masked layouts (letters become x, numbers become 9)", saving) { ScreenStore.saveLayouts.value = it }
-        Channel.entries.filter { it != Channel.SMS }.forEach { channel ->
+        Channel.withHistory.forEach { channel ->
             val layout = if (channel in saved) " Layout saved." else ""
             when (val r = results[channel]) {
                 null, ReadResult.NotAChat -> Text("${channel.label}: no chat opened yet.$layout")

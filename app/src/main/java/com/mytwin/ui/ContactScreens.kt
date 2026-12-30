@@ -122,7 +122,7 @@ private fun ImportButtons(contactId: Long?) {
         }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(Channel.WHATSAPP, Channel.MESSENGER, Channel.INSTAGRAM).forEach { ActionChip(it.label, { help = it }, channel = it) }
+        Channel.withHistory.forEach { ActionChip(it.label, { help = it }, channel = it) }
     }
     help?.let { h ->
         AlertDialog(

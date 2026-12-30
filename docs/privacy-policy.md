@@ -23,6 +23,8 @@ Messages that look like one-time codes are skipped. This check can miss some.
 
 Messages, drafts, writing-style profiles, your notes and settings are kept in the app's private storage and are left out of Android backups. API keys are also encrypted.
 
+If you make a backup in **Setup**, MyTwin writes a file to the place you choose, such as your phone or a cloud drive. It holds your contacts in MyTwin, messages, sent replies, notes and settings, but no API keys. The file is encrypted with your password. We never receive the file or the password, and can't recover either.
+
 ## What goes to your AI provider
 
 For people you switch on, MyTwin sends the provider you chose:
@@ -31,6 +33,9 @@ For people you switch on, MyTwin sends the provider you chose:
 - your recent conversation with them
 - samples of your past messages, and drafts you changed
 - your notes about them and about yourself, and your away note while it is on
+- each reply you send from MyTwin, with the messages it answers, to look for things you promised. This is off unless you switch it on under **Reminders** in **Setup**
+
+Before sending, MyTwin replaces emails, phone numbers and other numbers with 7 or more digits, such as card numbers, with placeholders like "[number 1]". Your phone puts the real ones back into the draft. This works by pattern, so it can miss a detail that is written in words, split over several messages or shorter. Names, street addresses and everything else in the text are sent as they are.
 
 This happens only after you choose a provider and agree. You can choose Anthropic, OpenAI, Google, DeepSeek, xAI or a server you enter yourself, and you use your own account with them. Their privacy policy says how long they keep this data and what they use it for. Connections are encrypted, except to a server on your own home network if you enter an address starting with http.
 
@@ -44,7 +49,7 @@ We don't sell data.
 
 - Switch a person off, or delete them, in **Contacts**.
 - Stop sending data to an AI provider with **Turn off AI drafting** in **AI**.
-- Remove everything from your phone with **Delete all data** in **Setup**. This also withdraws your agreement.
+- Remove everything from your phone with **Delete all data** in **Setup**. This also withdraws your agreement. It doesn't delete backup files you made: delete those where you saved them.
 - Turn off notification access in Android's settings.
 
 We can't delete what your AI provider already received. Ask the provider about that. To have a report deleted, contact us.

@@ -79,6 +79,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".draft.QuietAlarmReceiver"
+            android:exported="false" />
+
         <service
             android:name=".capture.MessageListenerService"
             android:exported="true"

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.ZonedDateTime
 
 /** A prompt plus the JSON shape the answer must have. The same for every provider. */
 data class AiRequest(val system: String, val user: String, val schema: JsonObject)
@@ -73,6 +74,22 @@ private suspend fun <T> AiProvider.ask(request: AiRequest, parse: (String) -> T)
     parse(completeJson(request))
 }
 
+/** Emails and long numbers in [context] are hidden from the AI, and are back in the answer. */
+suspend fun AiProvider.draftReply(context: DraftContext): DraftReply {
+    val mask = ContactMask()
+    val reply = draftReply(PromptBuilder.DRAFT_SYSTEM, PromptBuilder.draftUser(context, mask))
+    val draft = mask.restore(reply.draft)
+    val alternatives = reply.alternatives.map(mask::restore)
+    val missing = reply.missingInfo.map(mask::restore)
+    // The AI made up or changed a placeholder. Listed as missing, it can't be sent by accident.
+    val isLeft = missing.isEmpty() && (alternatives + draft).any(ContactMask::hasPlaceholder)
+    return reply.copy(
+        intent = mask.restore(reply.intent), draft = draft, alternatives = alternatives,
+        missingInfo = if (isLeft) listOf("the detail in square brackets") else missing,
+    )
+}
+
+/** Sends [user] as it is, so anything but a test should use the one above. */
 suspend fun AiProvider.draftReply(system: String, user: String): DraftReply =
     ask(AiRequest(system, user, DraftReply.schema), DraftReply::parse)
 
@@ -84,19 +101,34 @@ suspend fun AiProvider.buildStyleProfile(messages: List<ReplyExample>): String =
         if (profile.isNullOrEmpty()) {
             throw AiException(AiException.Kind.BAD_OUTPUT, "The AI didn't return a usable style profile.")
         }
-        profile
+        // It is used again in other requests, where "[number 1]" would be someone else's.
+        ContactMask.withoutCounters(profile)
     }
+
+/** What the user promised in a message, in a few words, or empty. [remindAt] is a local time, or empty. */
+@Serializable
+data class FoundPromise(val promise: String, val remindAt: String)
+
+suspend fun AiProvider.findPromise(contactName: String, answered: List<String>, sent: String, now: ZonedDateTime): FoundPromise {
+    val mask = ContactMask()
+    val user = PromptBuilder.promiseUser(contactName, answered, sent, now, mask)
+    return ask(AiRequest(PromptBuilder.PROMISE_SYSTEM, user, PromptBuilder.promiseSchema)) { raw ->
+        try {
+            Json { ignoreUnknownKeys = true }.decodeFromString(FoundPromise.serializer(), raw).let { it.copy(promise = mask.restore(it.promise)) }
+        } catch (_: SerializationException) {
+            // The exception text can quote the message, so it is not kept as the cause.
+            throw AiException(AiException.Kind.BAD_OUTPUT, "The AI's answer was not in the expected format.")
+        }
+    }
+}
 
 /** Checks key, model and answer format with a made-up message. */
 suspend fun AiProvider.testConnection(): DraftReply = draftReply(
-    PromptBuilder.DRAFT_SYSTEM,
-    PromptBuilder.draftUser(
-        DraftContext(
-            contactName = "Sam", channel = "SMS",
-            styleProfile = "Short, casual, friendly messages. Rarely uses emoji.", profileIsGeneral = false,
-            examples = emptyList(), edits = emptyList(), recent = emptyList(),
-            incoming = listOf("Hey! Are we still on for Friday? What time?"),
-            now = System.currentTimeMillis(), zone = java.time.ZoneId.systemDefault(),
-        ),
+    DraftContext(
+        contactName = "Sam", channel = "SMS",
+        styleProfile = "Short, casual, friendly messages. Rarely uses emoji.", profileIsGeneral = false,
+        examples = emptyList(), edits = emptyList(), recent = emptyList(),
+        incoming = listOf("Hey! Are we still on for Friday? What time?"),
+        now = System.currentTimeMillis(), zone = java.time.ZoneId.systemDefault(),
     ),
 )

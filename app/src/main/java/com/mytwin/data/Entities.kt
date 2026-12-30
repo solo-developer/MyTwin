@@ -5,8 +5,10 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.mytwin.capture.Channel
+import kotlinx.serialization.Serializable
 
 /** A person. Off until the user switches them on: until then no message text is stored or sent. */
+@Serializable
 @Entity
 data class Contact(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -23,6 +25,7 @@ data class Contact(
 )
 
 /** One chat with a [Contact] on one platform. A contact can have several. */
+@Serializable
 @Entity(
     indices = [Index("channel", "externalKey", unique = true), Index("contactId"), Index("smsThreadId")],
     foreignKeys = [ForeignKey(Contact::class, ["id"], ["contactId"], onDelete = ForeignKey.CASCADE)],
@@ -41,6 +44,7 @@ data class Identity(
 
 enum class Source { NOTIFICATION, SMS, IMPORT, SCREEN, SENT }
 
+@Serializable
 @Entity(
     indices = [Index("identityId", "timestamp"), Index("identityId", "externalId", unique = true)],
     foreignKeys = [ForeignKey(Identity::class, ["id"], ["identityId"], onDelete = ForeignKey.CASCADE)],
@@ -59,6 +63,7 @@ data class StoredMessage(
 /** SCHEDULED: the user approved [Draft.finalText] to go out at [Draft.sendAt]. */
 enum class DraftStatus { READY, FAILED, SCHEDULED, SENT, DISMISSED }
 
+@Serializable
 @Entity(
     indices = [Index("identityId"), Index("chatKey", "incomingAt")],
     foreignKeys = [ForeignKey(Identity::class, ["id"], ["identityId"], onDelete = ForeignKey.CASCADE)],
@@ -111,6 +116,7 @@ data class Draft(
 }
 
 /** A message that went out by itself while an away note was on. */
+@Serializable
 @Entity(
     indices = [Index("identityId")],
     foreignKeys = [ForeignKey(Identity::class, ["id"], ["identityId"], onDelete = ForeignKey.CASCADE)],
@@ -122,4 +128,22 @@ data class AutoReply(
     val sentAt: Long,
     /** False for the user's own "I'm away" text: it answers nothing, so their message still waits for a reply. */
     val isAnswer: Boolean,
+)
+
+/** Something to tell the user at [dueAt]: a message without an answer, or a promise they made. Never sends anything. */
+@Serializable
+@Entity(
+    indices = [Index("identityId"), Index("draftId")],
+    foreignKeys = [ForeignKey(Identity::class, ["id"], ["identityId"], onDelete = ForeignKey.CASCADE)],
+)
+data class Reminder(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val identityId: Long,
+    /** The draft that waits for the user. Null for a promise. */
+    val draftId: Long? = null,
+    /** What the user promised. Empty for a draft. */
+    val text: String = "",
+    val dueAt: Long,
+    /** A promise stays listed after its reminder, until the user says it is done. */
+    val shownAt: Long? = null,
 )

@@ -56,6 +56,7 @@ class MessageRepo(
             if (byKey != null && byKey.smsThreadId == null) {
                 return byKey.copy(smsThreadId = thread).also { contacts.update(it) }
             }
+            if (byKey == null) restored(chat)?.let { r -> return r.copy(externalKey = chat.key, smsThreadId = thread).also { contacts.update(it) } }
             // Same name and notification id, but another number: a different person.
             return create(chat, if (byKey == null) chat.key else "${chat.key}#$thread", thread)
         }
@@ -63,9 +64,13 @@ class MessageRepo(
 
         // An imported chat waits under its name until the first real notification arrives.
         val imported = contacts.byName(chat.channel, chat.contactName).filter { it.externalKey.startsWith(IMPORT_KEY) }
-        return imported.singleOrNull()?.copy(externalKey = chat.key)?.also { contacts.update(it) }
+        return (restored(chat) ?: imported.singleOrNull())?.copy(externalKey = chat.key)?.also { contacts.update(it) }
             ?: create(chat, chat.key, null)
     }
+
+    /** A chat from a backup, waiting for its first notification on this phone. Its key may be another one here, so its name counts too. */
+    private suspend fun restored(chat: IncomingChat): Identity? = contacts.byKey(chat.channel, RESTORED_KEY + chat.key)
+        ?: contacts.byName(chat.channel, chat.contactName).singleOrNull()?.takeIf { it.externalKey.startsWith(RESTORED_KEY) }
 
     private suspend fun create(chat: IncomingChat, key: String, thread: Long?): Identity {
         val contactId = contacts.insert(Contact(name = chat.contactName))
@@ -80,6 +85,12 @@ class MessageRepo(
     suspend fun syncSms(identity: Identity) {
         val thread = identity.smsThreadId ?: return
         val rows = sms?.read(thread).orEmpty().filterNot { SensitiveFilter.looksLikeOneTimeCode(it.text) }
+        val restored = messages.restoredSms(identity.id)
+        if (restored.isNotEmpty()) {
+            // The same messages, under this phone's numbers. Each one is claimed once.
+            val waiting = restored.groupByTo(mutableMapOf()) { Triple(it.timestamp, it.fromMe, it.text) }
+            messages.update(rows.mapNotNull { row -> waiting[Triple(row.timestamp, row.fromMe, row.text)]?.removeFirstOrNull()?.copy(externalId = "sms:${row.id}") })
+        }
         messages.insert(
             rows.map {
                 StoredMessage(
@@ -215,11 +226,15 @@ class MessageRepo(
         if (!contact.profileEdited) contacts.setProfile(contact.id, null, false, 0)
     }
 
-    private companion object {
-        const val IMPORT_KEY = "import:"
-        const val MERGE_WINDOW = 400
+    companion object {
+        private const val IMPORT_KEY = "import:"
+        private const val RESTORED_KEY = "restored:"
+        private const val MERGE_WINDOW = 400
         /** How far back unanswered messages are looked for. */
-        const val CHAIN = 20
-        const val REPEAT_MS = 10 * 60 * 1000L
+        private const val CHAIN = 20
+        private const val REPEAT_MS = 10 * 60 * 1000L
+
+        /** The key a chat gets when it comes from a backup. Imported chats wait for their first notification already. */
+        fun restoredKey(key: String) = if (key.startsWith(IMPORT_KEY) || key.startsWith(RESTORED_KEY)) key else RESTORED_KEY + key
     }
 }

@@ -48,6 +48,8 @@ interface ContactDao {
 
     @Query("UPDATE Contact SET notes = :notes WHERE id = :id") suspend fun setNotes(id: Long, notes: String?)
 
+    @Query("SELECT i.* FROM Identity i JOIN Contact c ON c.id = i.contactId WHERE c.enabled AND i.smsThreadId IS NOT NULL")
+    suspend fun enabledSms(): List<Identity>
     @Query("SELECT * FROM Identity") fun watchIdentities(): Flow<List<Identity>>
     @Query("SELECT * FROM Identity WHERE id = :id") suspend fun identity(id: Long): Identity?
     @Query("SELECT * FROM Identity WHERE contactId = :contactId") suspend fun identitiesOf(contactId: Long): List<Identity>
@@ -69,6 +71,16 @@ interface MessageDao {
     /** Newest first. */
     @Query("SELECT * FROM StoredMessage WHERE identityId = :identityId ORDER BY timestamp DESC, id DESC LIMIT :limit")
     suspend fun newest(identityId: Long, limit: Int): List<StoredMessage>
+
+    /**
+     * What people who are switched on wrote in that time, newest first. Leaves out what was only seen on
+     * the screen: the user had the chat open, and its times are estimates.
+     */
+    @Query(
+        "SELECT m.* FROM StoredMessage m JOIN Identity i ON i.id = m.identityId JOIN Contact c ON c.id = i.contactId " +
+            "WHERE c.enabled AND NOT m.fromMe AND m.source != 'SCREEN' AND m.timestamp BETWEEN :from AND :to ORDER BY m.timestamp DESC, m.id DESC",
+    )
+    suspend fun receivedBetween(from: Long, to: Long): List<StoredMessage>
 
     /** Newest first, across every platform linked to the contact. */
     @Query(
@@ -109,6 +121,10 @@ interface MessageDao {
     @Query("SELECT * FROM StoredMessage WHERE identityId = :identityId AND source != 'IMPORT' ORDER BY timestamp, id")
     suspend fun notImported(identityId: Long): List<StoredMessage>
     @Query("DELETE FROM StoredMessage WHERE identityId = :identityId AND source != 'IMPORT'") suspend fun deleteNotImported(identityId: Long)
+
+    /** SMS from a backup, not found on this phone so far. */
+    @Query("SELECT * FROM StoredMessage WHERE identityId = :identityId AND source = 'SMS' AND externalId IS NULL") suspend fun restoredSms(identityId: Long): List<StoredMessage>
+    @Update suspend fun update(messages: List<StoredMessage>)
 
     @Query("SELECT COUNT(*) FROM StoredMessage WHERE identityId = :identityId AND fromMe AND text = :text AND timestamp > :since")
     suspend fun ownDuplicates(identityId: Long, text: String, since: Long): Int
@@ -159,13 +175,53 @@ interface AutoReplyDao {
     suspend fun count(contactId: Long, isAnswer: Boolean, since: Long): Int
 
     @Query("SELECT * FROM AutoReply WHERE identityId = :identityId AND NOT isAnswer") suspend fun notices(identityId: Long): List<AutoReply>
+    @Query("SELECT * FROM AutoReply WHERE identityId = :identityId AND sentAt BETWEEN :from AND :to ORDER BY sentAt") suspend fun sentBetween(identityId: Long, from: Long, to: Long): List<AutoReply>
+}
+
+data class PromiseWithName(@Embedded val reminder: Reminder, @ColumnInfo(name = "contactName") val contactName: String)
+
+@Dao
+interface ReminderDao {
+    @Insert suspend fun insert(reminder: Reminder): Long
+    @Query("SELECT * FROM Reminder WHERE id = :id") suspend fun get(id: Long): Reminder?
+    @Query("DELETE FROM Reminder WHERE id = :id") suspend fun delete(id: Long)
+    @Query("UPDATE Reminder SET dueAt = :dueAt, shownAt = NULL WHERE id = :id") suspend fun postpone(id: Long, dueAt: Long)
+    @Query("UPDATE Reminder SET shownAt = :at WHERE id = :id") suspend fun shown(id: Long, at: Long)
+
+    /** Drafts that were sent or dismissed need no reminder any more. */
+    @Query("DELETE FROM Reminder WHERE draftId IN (SELECT id FROM Draft WHERE status IN ('SENT', 'DISMISSED'))") suspend fun deleteSettled()
+    @Query("SELECT * FROM Reminder WHERE shownAt IS NULL AND dueAt <= :now ORDER BY dueAt") suspend fun due(now: Long): List<Reminder>
+    @Query("SELECT MIN(r.dueAt) FROM Reminder r LEFT JOIN Draft d ON d.id = r.draftId WHERE r.shownAt IS NULL AND (r.draftId IS NULL OR d.status NOT IN ('SENT', 'DISMISSED'))")
+    fun watchNext(): Flow<Long?>
+
+    @Query("SELECT * FROM Reminder WHERE identityId = :identityId AND draftId IS NULL") suspend fun promisesTo(identityId: Long): List<Reminder>
+    @Query(
+        "SELECT r.*, c.name AS contactName FROM Reminder r JOIN Identity i ON i.id = r.identityId " +
+            "JOIN Contact c ON c.id = i.contactId WHERE r.draftId IS NULL ORDER BY r.dueAt",
+    )
+    fun watchPromises(): Flow<List<PromiseWithName>>
+}
+
+/** Whole tables, for [com.mytwin.backup.Backup]. */
+@Dao
+interface BackupDao {
+    @Query("SELECT * FROM Contact") suspend fun contacts(): List<Contact>
+    @Query("SELECT * FROM Identity") suspend fun identities(): List<Identity>
+    @Query("SELECT * FROM StoredMessage WHERE id > :after ORDER BY id LIMIT :limit") suspend fun messages(after: Long, limit: Int): List<StoredMessage>
+    @Query("SELECT * FROM Draft WHERE status = 'SENT'") suspend fun sentDrafts(): List<Draft>
+    @Query("SELECT * FROM AutoReply") suspend fun autoReplies(): List<AutoReply>
+    @Query("SELECT * FROM Reminder WHERE draftId IS NULL") suspend fun promises(): List<Reminder>
+
+    /** Takes everything else along: it all belongs to a contact. */
+    @Query("DELETE FROM Contact") suspend fun deleteAll()
+    @Query("DELETE FROM Contact WHERE id NOT IN (SELECT contactId FROM Identity)") suspend fun deleteContactsWithoutChats()
 }
 
 @Database(
-    entities = [Contact::class, Identity::class, StoredMessage::class, Draft::class, AutoReply::class],
-    version = 4,
-    // 2: Contact.notes. 3: Draft.sendAt and newestAt. 4: AutoReply, Draft.awaySince
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    entities = [Contact::class, Identity::class, StoredMessage::class, Draft::class, AutoReply::class, Reminder::class],
+    version = 5,
+    // 2: Contact.notes. 3: Draft.sendAt and newestAt. 4: AutoReply, Draft.awaySince. 5: Reminder
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -173,6 +229,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
     abstract fun drafts(): DraftDao
     abstract fun autoReplies(): AutoReplyDao
+    abstract fun reminders(): ReminderDao
+    abstract fun backup(): BackupDao
 
     companion object {
         fun create(context: Context): AppDatabase =

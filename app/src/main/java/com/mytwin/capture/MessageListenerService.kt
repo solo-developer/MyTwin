@@ -32,10 +32,11 @@ class MessageListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = handle(sbn)
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, ranking: RankingMap?, reason: Int) {
-        // Chat apps take their notification away when the chat is opened, also on a linked computer.
-        if (reason != REASON_APP_CANCEL && reason != REASON_APP_CANCEL_ALL && reason != REASON_CLICK) return
         val channel = channelOf(sbn) ?: return
-        NotificationParser.parse(sbn.toRaw(channel))?.let { CaptureStore.markOpened(it.key) }
+        val key = NotificationParser.parse(sbn.toRaw(channel))?.key ?: return
+        CaptureStore.markGone(key)
+        // Chat apps take their notification away when the chat is opened, also on a linked computer.
+        if (reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL || reason == REASON_CLICK) CaptureStore.markOpened(key)
     }
 
     private fun handle(sbn: StatusBarNotification) {
@@ -55,6 +56,7 @@ class MessageListenerService : NotificationListenerService() {
             return Edition.channels.firstOrNull { it.name == fake }
         }
         return Channel.forPackage(sbn.packageName, if (Channel.SMS in Edition.channels) Channel.defaultSmsPackage(this) else null)
+            ?.takeIf { it in Edition.channels }
     }
 
     private fun StatusBarNotification.toRaw(channel: Channel): RawNotification {

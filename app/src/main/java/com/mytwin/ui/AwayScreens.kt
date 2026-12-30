@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,15 +43,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mytwin.Edition
+import com.mytwin.capture.Channel
+import com.mytwin.capture.ReplySender
 import com.mytwin.data.Away
 import com.mytwin.data.AwayMode
 import com.mytwin.data.AwayNote
 import com.mytwin.data.Draft
 import com.mytwin.data.nextTime
 import com.mytwin.data.usualEnd
+import com.mytwin.draft.Answered
 import com.mytwin.draft.DraftPipeline
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -67,6 +72,7 @@ fun currentAway(): Away? {
         if (away != null) {
             delay(away.until - System.currentTimeMillis())
             ended++
+            prefs.endAwayIfOver()
         }
     }
     return away
@@ -78,6 +84,52 @@ fun AwayEndedNote(draft: Draft) {
     val away = currentAway()
     if (remember(draft, away) { draft.awaySince != null && draft.awaySince != away?.since }) Note(DraftPipeline.AWAY_ENDED, NoteKind.NEEDS_YOU)
 }
+
+/** Who wrote while the user was away. Stays until they close it. */
+@Composable
+fun AwayRecapCard(onOpen: (Long) -> Unit) {
+    val graph = graph()
+    val context = LocalContext.current
+    val ended = graph.prefs.endedAway.collectAsStateWithLifecycle().value ?: return
+    val people by remember(graph, ended.from, ended.endedAt) { graph.recap.watch(ended) }.collectAsState(emptyList())
+    var all by rememberSaveable(ended.from) { mutableStateOf(false) }
+    if (people.isEmpty()) return
+
+    Section("While you were away") {
+        Hint(listOf(ended.name, "${graph.notifier.time(ended.from)} to ${graph.notifier.time(ended.endedAt)}").filter { it.isNotEmpty() }.joinToString(", "))
+        (if (all) people else people.take(RECAP_ROWS)).forEach { p ->
+            val label = if (p.draftId != null) "Open the draft" else "Open ${p.channel.label}"
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = label) { if (p.draftId != null) onOpen(p.draftId) else ReplySender.openApp(context, p.channel) }.padding(vertical = 6.dp),
+                Arrangement.spacedBy(12.dp),
+            ) {
+                Avatar(p.name, size = 36.dp)
+                Column(Modifier.weight(1f)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(p.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        when (p.answered) {
+                            Answered.NO -> Pill("Needs an answer", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                            Answered.UNSURE -> Hint("Maybe answered")
+                            Answered.YES -> Hint("Answered")
+                        }
+                    }
+                    Text(p.lastText, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    p.sentForYou.lastOrNull()?.let {
+                        val more = if (p.sentForYou.size > 1) " (${p.sentForYou.size} messages)" else ""
+                        Hint("Sent for you$more: $it")
+                    }
+                }
+            }
+        }
+        if (people.any { it.answered == Answered.UNSURE }) Hint("\"Maybe answered\" means you may have replied in the chat app, where MyTwin couldn't see it.")
+        Row {
+            if (people.size > RECAP_ROWS) TextButton({ all = !all }) { Text(if (all) "Show fewer" else "Show all ${people.size}") }
+            TextButton(graph.prefs::closeEndedAway) { Text("Done") }
+        }
+    }
+}
+
+private const val RECAP_ROWS = 5
 
 /** The saved notes, each with its switch. [onEdit] gets 0 for a new one. */
 @Composable
@@ -101,7 +153,7 @@ fun AwayNotes(onEdit: (Long) -> Unit) {
                     on != null,
                     { turnOn ->
                         val until = usualEnd(note.endMinute)
-                        if (!turnOn) graph.prefs.turnOffAway() else if (until != null) graph.prefs.turnOnAway(note.id, until) else asking = note
+                        if (!turnOn) graph.prefs.turnOffAway(inApp = true) else if (until != null) graph.prefs.turnOnAway(note.id, until) else asking = note
                     },
                     Modifier.semantics { contentDescription = note.name },
                 )
@@ -188,6 +240,7 @@ fun AwayScreen(noteId: Long, onClose: () -> Unit) {
                         placeholder = { Text("In college till 4, will reply after!") },
                         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences), shape = MaterialTheme.shapes.medium)
                     Note("These go out without your tap. WhatsApp's terms forbid automatic messages, so your account could be restricted. SMS may cost money.", NoteKind.PROBLEM)
+                    if (Channel.TEAMS in Edition.channels) Hint("Teams is left out: messages there only get a draft, which waits for your tap.")
                 }
             }
             if (saved.id != 0L) TextButton({ deleting = true }) { Text("Delete note", color = MaterialTheme.colorScheme.error) }

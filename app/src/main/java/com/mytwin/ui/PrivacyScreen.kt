@@ -38,7 +38,7 @@ import com.mytwin.capture.Channel
 
 /**
  * Says where messages go. Every line here is a promise: change it together with the code it
- * describes, mainly PromptBuilder, DraftPipeline, StyleProfiler and MessageRepo.
+ * describes, mainly PromptBuilder, ContactMask, DraftPipeline, StyleProfiler and MessageRepo.
  *
  * [onContinue] and [onDecline] are set on the first launch, before anything is set up; [onBack] when opened
  * from Setup. Where consent is needed, this is what the user agrees to, so it must name all data used.
@@ -58,7 +58,8 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
                 "MyTwin has no server. Your messages, contacts, drafts and API keys are never sent to us.",
         )
         Topic(Icons.Default.Lock, "What is stored on your phone") {
-            Text("Messages, drafts, notes and settings are kept in MyTwin's private storage. Other apps can't open it, and it is never backed up. API keys are also encrypted.")
+            Text("Messages, drafts, notes and settings are kept in MyTwin's private storage. Other apps can't open it, and Android's backups leave it out. API keys are also encrypted.")
+            Text("If you make a backup in Setup, it is one file, locked with your password, in the place you choose. It holds your messages but no API keys.")
             Text("There is no account to create, and no ads, analytics or crash reports.")
             if (DraftReport.isAvailable) Text("The one exception is a draft you choose to report: we receive only what the report shows you.")
         }
@@ -68,6 +69,8 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
             Point("Your recent conversation with them")
             Point("Samples of your past messages, and drafts you changed, to match your tone")
             Point("Your notes about them and about yourself, and your away note while it is on")
+            Point("Replies you send from MyTwin, to look for promises, if you switch that on under Reminders")
+            Text("Emails, phone numbers and other long numbers, such as cards, are hidden first: the AI sees \"[number 1]\", and your phone puts the real one back into the draft. Names are still sent. A detail written in an unusual way, such as in words, can be missed.")
             Text("This goes straight from your phone to the provider, using your own API key. The provider's privacy policy says how long it is kept and what it is used for.")
             Note(
                 when (val active = providers.active) {
@@ -82,7 +85,7 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
         Topic(TwinIcons.People, "You choose who") {
             Point("Everyone is off at first. While someone is off, MyTwin keeps their name, the app they used and when they wrote, but not their new messages.")
             Point("Chats you import are stored on this phone, but not sent until you switch that person on.")
-            if (Channel.SMS in Edition.channels) Point("Only your SMS app, WhatsApp, Messenger and Instagram are read, although Android's notification permission covers every app. Group chats are ignored.")
+            if (Channel.SMS in Edition.channels) Point("Only your SMS app, WhatsApp, Messenger, Instagram and, if you switch it on, Teams are read, although Android's notification permission covers every app. Group chats are ignored.")
             else Point("Only WhatsApp, Messenger and Instagram are read, although Android's notification permission covers every app. Group chats are ignored.")
             if (Edition.readsOpenChats) Point("Password fields are never read. Messages with one-time codes are skipped, but an unusual one can be missed.")
             else Point("Messages with one-time codes are skipped, but an unusual one can be missed.")

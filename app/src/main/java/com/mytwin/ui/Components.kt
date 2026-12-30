@@ -99,6 +99,7 @@ fun ChannelDot(channel: Channel, modifier: Modifier = Modifier) {
         Channel.WHATSAPP -> Color(0xFF25A75A)
         Channel.MESSENGER -> Color(0xFF3D7DF5)
         Channel.INSTAGRAM -> Color(0xFFD6417F)
+        Channel.TEAMS -> if (dark) Color(0xFF9EA2F0) else Color(0xFF5B5FC7)
     }
     Box(modifier.size(8.dp).clip(CircleShape).background(color))
 }

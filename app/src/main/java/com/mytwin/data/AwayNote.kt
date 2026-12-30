@@ -33,7 +33,23 @@ data class AwayNote(
 }
 
 @Serializable
-data class ActiveAway(val noteId: Long, val since: Long, val until: Long)
+data class ActiveAway(
+    val noteId: Long,
+    val since: Long,
+    val until: Long,
+    /** Earlier than [since] if this note took over from another one: to the user it is one absence. */
+    val recapFrom: Long = since,
+)
+
+/** An absence that is over, kept until the user has gone through what happened in it. */
+@Serializable
+data class EndedAway(
+    val name: String,
+    val from: Long,
+    val endedAt: Long,
+    /** The user has been told, so a restart must not tell them again. */
+    val announced: Boolean = false,
+)
 
 /** A note that is on. [since] also tells one stretch of being away from the next. */
 data class Away(val note: AwayNote, val since: Long, val until: Long)

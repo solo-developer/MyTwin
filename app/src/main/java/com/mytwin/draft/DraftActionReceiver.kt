@@ -10,9 +10,10 @@ import kotlinx.coroutines.launch
 /** Handles the buttons on MyTwin's notifications. */
 class DraftActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == AWAY_OFF) return (context.applicationContext as MyTwinApp).graph.prefs.turnOffAway()
-        val id = intent.getLongExtra(MainActivity.EXTRA_DRAFT, -1).takeIf { it >= 0 } ?: return
         val graph = (context.applicationContext as MyTwinApp).graph
+        if (intent.action == AWAY_OFF) return graph.prefs.turnOffAway()
+        val extra = if (intent.action == PROMISE_DONE || intent.action == PROMISE_TOMORROW) EXTRA_REMINDER else MainActivity.EXTRA_DRAFT
+        val id = intent.getLongExtra(extra, -1).takeIf { it >= 0 } ?: return
         val done = goAsync()
         graph.scope.launch {
             try {
@@ -21,6 +22,8 @@ class DraftActionReceiver : BroadcastReceiver() {
                     SCHEDULE -> graph.pipeline.scheduleFromNotification(id, intent.getLongExtra(EXTRA_WAIT, 0))
                     UNSCHEDULE -> graph.pipeline.unschedule(id)
                     DISMISS -> graph.pipeline.dismiss(id)
+                    PROMISE_DONE -> graph.reminders.done(id)
+                    PROMISE_TOMORROW -> graph.reminders.tomorrow(id)
                 }
             } finally {
                 done.finish()
@@ -34,6 +37,9 @@ class DraftActionReceiver : BroadcastReceiver() {
         const val UNSCHEDULE = "com.mytwin.UNSCHEDULE_DRAFT"
         /** Counted from the tap, so the button does what its label says. */
         const val EXTRA_WAIT = "wait"
+        const val PROMISE_DONE = "com.mytwin.PROMISE_DONE"
+        const val PROMISE_TOMORROW = "com.mytwin.PROMISE_TOMORROW"
+        const val EXTRA_REMINDER = "reminder"
         const val AWAY_OFF = "com.mytwin.AWAY_OFF"
         const val DISMISS = "com.mytwin.DISMISS_DRAFT"
     }

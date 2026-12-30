@@ -11,7 +11,9 @@ import com.mytwin.data.AwayNote
 import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
 import com.mytwin.debug.FakeReplyReceiver
+import com.mytwin.draft.Answered
 import com.mytwin.draft.DraftPipeline
+import com.mytwin.draft.RecapPerson
 import com.mytwin.history.ImportedChat
 import com.mytwin.history.ImportedLine
 import kotlinx.coroutines.CompletableDeferred
@@ -78,6 +80,30 @@ class AwayTest {
         listOf(AwayMode.SEND_TEXT, AwayMode.SEND_AI).forEach { away(it); post("Hi $it"); awaitOpen("Hi $it") }
         settle()
         assertTrue(sent.isEmpty())
+    }
+
+    @Test fun teamsNeverGetsAnAutomaticReply() {
+        automatic()
+        prefs.setChannel(Channel.TEAMS, true)
+        prefs.setAboutMe("I work until 6")
+        val lines = (1..6).flatMap { listOf(ImportedLine("Ben", "question $it", it * 1000L), ImportedLine("Me", "answer $it", it * 1000L + 500)) }
+        runBlocking { app.graph.setContactEnabled(app.graph.repo.importChat(ImportedChat(Channel.TEAMS, "Ben", listOf("Ben", "Me"), lines), "Me"), true) }
+        listOf(AwayMode.SEND_TEXT, AwayMode.SEND_AI).forEach { away(it); app.post(Channel.TEAMS, "Ben", "Hi $it"); awaitOpen("Hi $it") }
+        settle()
+        assertTrue("sent $sent", sent.isEmpty())
+        val prompt = app.ai.draftRequests.last().user
+        assertTrue("the user reads this draft, so it may use their notes", prompt.contains("I work until 6"))
+        assertFalse(prompt.contains("The owner will not read this draft"))
+    }
+
+    @Test fun repliesWithContactDetailsWaitForTheUser() {
+        automatic(); asha(); away(AwayMode.SEND_AI)
+        app.ai.draft = "It's [number 1]"
+        post("Is 9841234567 still Ben's number?")
+        val d = awaitOpen("Is 9841234567 still Ben's number?")
+        assertEquals("It's 9841234567", d.text)
+        settle()
+        assertEquals(listOf(OWN), sent)
     }
 
     @Test fun ownTextGoesOutOnceAndTheDraftStays() {
@@ -253,6 +279,85 @@ class AwayTest {
         assertEquals(before.copy(note = before.note.copy(text = "At work")), prefs.away())
         prefs.deleteAway(before.note.id)
         assertEquals(null, prefs.away())
+    }
+
+    private fun recap(): List<RecapPerson> = runBlocking { prefs.endedAway.value?.let { app.graph.recap.load(it) }.orEmpty() }
+    private fun knownToo(name: String) = runBlocking {
+        val lines = (1..6).flatMap { listOf(ImportedLine(name, "question $it", it * 1000L), ImportedLine("Me", "answer $it", it * 1000L + 500)) }
+        app.graph.setContactEnabled(app.graph.repo.importChat(ImportedChat(Channel.WHATSAPP, name, listOf(name, "Me"), lines), "Me"), true)
+    }
+
+    @Test fun endingByTheClockSaysWhoWrote() {
+        asha(); knownToo("Ben")
+        away(AwayMode.DRAFT, forMs = 4_000)
+        post("Lunch?")
+        app.post(Channel.WHATSAPP, "Ben", "📷 Photo")
+        val d = awaitOpen("Lunch?")
+        assertEquals("not before it is over", null, shown("away_recap"))
+        // The alarm may be minutes late, so do what it does.
+        assertTrue(app.waitFor { prefs.away() == null })
+        runBlocking { app.graph.endAwayIfOver() }
+        assertTrue(app.waitFor { shown("away_recap") != null })
+        assertEquals("While you were away: 2 people wrote", shown("away_recap")!!.title())
+        assertTrue(shown("away_recap")!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString().endsWith("still need an answer."))
+        assertEquals(setOf("Asha" to "Lunch?", "Ben" to "📷 Photo"), recap().map { it.name to it.lastText }.toSet())
+        assertEquals(d.id, recap().first { it.name == "Asha" }.draftId)
+
+        // Once only, and what the user answers moves down.
+        manager.cancel("away_recap", 0)
+        runBlocking { app.graph.endAwayIfOver(); app.graph.pipeline.send(d.id, "yes") }
+        settle()
+        assertEquals(null, shown("away_recap"))
+        assertEquals(listOf("Ben" to Answered.NO, "Asha" to Answered.YES), recap().map { it.name to it.answered })
+        prefs.closeEndedAway()
+        assertTrue(recap().isEmpty())
+    }
+
+    @Test fun theRecapShowsWhatWasSentAndWhoStillWaits() {
+        automatic(); asha(); away(AwayMode.SEND_TEXT)
+        post("Lunch?")
+        awaitOpen("Lunch?")
+        awaitSent(1)
+        // What a chat app does once we replied through its notification.
+        manager.activeNotifications.filter { it.tag.startsWith("WHATSAPP") }.forEach { manager.cancel(it.tag, it.id) }
+        settle()
+        assertTrue(app.waitFor { shown("away") != null })
+        shown("away")!!.tap("Turn off")
+        assertTrue(app.waitFor { shown("away_recap") != null })
+        val p = recap().single()
+        assertEquals("the automatic text is not an answer", Answered.NO, p.answered)
+        assertEquals(listOf(OWN), p.sentForYou)
+    }
+
+    @Test fun theRecapDoesNotClaimWhatItCannotKnow() {
+        asha(); away(AwayMode.DRAFT)
+        post("Lunch?")
+        awaitOpen("Lunch?")
+        runBlocking { db.contacts().watchIdentities().first().single().let { db.contacts().update(it.copy(twoSidedAt = 0)) } }
+        manager.activeNotifications.filter { it.tag.startsWith("WHATSAPP") }.forEach { manager.cancel(it.tag, it.id) }
+        assertTrue(app.waitFor { CaptureStore.openedAt(CaptureStore.chats.value.single().key) != null })
+        prefs.turnOffAway()
+        assertEquals(Answered.UNSURE, recap().single().answered)
+    }
+
+    @Test fun oneAbsenceAcrossTwoNotesAndNoneWhenNobodyWrote() {
+        asha(); away(AwayMode.DRAFT)
+        prefs.deleteAway(prefs.away()!!.note.id)
+        assertTrue(prefs.endedAway.value != null && recap().isEmpty())
+        settle()
+        assertEquals(null, shown("away_recap"))
+
+        away(AwayMode.DRAFT)
+        assertEquals("a new absence replaces the old list", null, prefs.endedAway.value)
+        val began = prefs.away()!!.since
+        post("Lunch?")
+        awaitOpen("Lunch?")
+        prefs.saveAway(AwayNote(0, "Work", "At work"))
+        prefs.turnOnAway(prefs.awayNotes.value.last().id, System.currentTimeMillis() + 3_600_000)
+        assertTrue(prefs.away()!!.since > began)
+        prefs.turnOffAway()
+        assertEquals("Work" to began, prefs.endedAway.value!!.let { it.name to it.from })
+        assertEquals("Lunch?", recap().single().lastText)
     }
 
     private companion object { const val OWN = "In college till 4" }

@@ -6,7 +6,7 @@ When someone you have switched on messages you, MyTwin reads the notification, a
 
 There is no MyTwin server, and you bring your own AI provider.
 
-There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out what Google restricts: SMS and reading open chats. See [Publishing the Play edition](docs/play-release.md).
+There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out what Google restricts: SMS and reading open chats. It also leaves out Teams for now. See [Publishing the Play edition](docs/play-release.md).
 
 ## Status
 
@@ -18,6 +18,7 @@ Early version (0.1). It has not been checked on a real phone with real chats yet
 | WhatsApp | Yes | Import a chat export | Built, but not yet checked against the real app |
 | Messenger | Yes | Import a Facebook download | Not built yet |
 | Instagram | Yes | Import an Instagram download | Not built yet |
+| Teams | Yes, once switched on in **Setup**. Not yet checked against the real app | No import | Not built |
 
 Group chats are ignored. RCS messages are missing from SMS history, because Android does not keep them in the SMS store.
 
@@ -33,6 +34,7 @@ Group chats are ignored. RCS messages are missing from SMS history, because Andr
 - **Offers choices.** Each draft can come with two alternatives.
 - **Stays quiet when there is nothing to answer.** Reactions, missed calls, and photos or voice notes without text get no draft. This goes by the English wording chat apps use, so other languages are not caught.
 - **Sends later.** One tap on "Send in ~4 min" sends the reply after about the time you usually take to answer that person, or as long as typing it would take. **Later** in the edit box offers other times, up to 24 hours. See [Timed replies](#timed-replies).
+- **Reminds you.** It tells you when a message has waited too long for an answer, and if you like, when you promised something. See [Reminders](#reminders).
 - **Works over the app you are in.** You can send from the notification or edit in a box on top of the current app. If the chat app no longer accepts a reply, one tap copies the text and opens that app.
 - **Links the same person across apps**, so their chats share tone and context.
 
@@ -62,11 +64,32 @@ Each note says what MyTwin does when someone writes:
 | Sends my text | Each person gets your own text once, word for word. The AI's draft waits for your tap |
 | Sends AI replies | The AI's reply goes out without you reading it, at most 5 per person |
 
-With **Sends AI replies**, people get your own text instead, once, when the reply has a gap, the message is urgent, there is little history with them, the AI fails, or 5 replies have gone out. Your private notes are not given to the AI for these replies. Each one leaves a silent notification showing what was sent.
+With **Sends AI replies**, people get your own text instead, once, when the reply has a gap, the message is urgent, there is little history with them, the reply contains an email or phone number, the AI fails, or 5 replies have gone out. Your private notes are not given to the AI for these replies. Each one leaves a silent notification showing what was sent.
 
 Nothing goes out by itself if you opened or answered the chat, or for messages from before you switched the note on. The phone has to be on and online.
 
-**WhatsApp's terms forbid automatic messages**, so your account could be restricted. The Play edition has **Draft only**.
+**WhatsApp's terms forbid automatic messages**, so your account could be restricted. The Play edition has **Draft only**, and so does Teams, whatever the note says.
+
+When a note ends, MyTwin tells you who wrote meanwhile. The list at the top of **Drafts** shows what was sent for you and who still needs an answer. "Maybe answered" means you may have replied in the chat app itself, where MyTwin couldn't see it.
+
+## Reminders
+
+Set these under **Setup > Reminders**. They never send anything to anyone.
+
+- **Messages you haven't answered** (on at first). If a draft still waits after 3 hours, you get its notification once more. You can choose 1 or 6 hours instead. Urgent messages take 30 minutes. A draft you dismissed or swiped away gets no reminder, and neither does one whose time comes while an away note is on.
+- **Things you promised** (off at first). After each reply you send from MyTwin, the AI is asked whether you promised something, such as "I'll send it tonight". You are reminded in time, and the promise stays listed under **Drafts** until you tap **Done**. This costs one more small AI request for each reply. Replies typed in the chat app are not checked.
+
+Nothing comes between 22:00 and 8:00. MyTwin also stays quiet when it can't tell whether you already answered: when the chat app's notification is gone and it hasn't seen the open chat since. Reminders can be some minutes late.
+
+## Backup
+
+Your data is left out of Android's backups, so it would be lost with the phone. **Setup > Your data > Back up** saves it to a file you can keep anywhere.
+
+- **In it:** people with their profiles and notes, messages, sent replies, promises, away notes and settings.
+- **Not in it:** the AI provider and API keys, open drafts and timed replies.
+- The file is encrypted with your password (AES-256-GCM, key from PBKDF2 with 600,000 rounds). **A forgotten password can't be recovered.**
+- **Restoring replaces everything in MyTwin.** If the file can't be read completely, nothing changes. On a new phone, set up the permissions and the AI provider again.
+- The Play edition can open a backup of the personal one. It leaves out the platforms it doesn't have.
 
 ## Set it up
 
@@ -107,6 +130,14 @@ DeepSeek's privacy policy says it stores data in China and may use it to train i
 - **WhatsApp:** open the chat, tap the menu, then More > Export chat > Without media, and choose MyTwin.
 - **Messenger and Instagram:** request a download of your information with messages only, in JSON format. Then pick the zip file in **Contacts**.
 
+### Microsoft Teams
+
+Teams is off until you switch it on under **Setup > Platforms**. Check first that your work or school allows its messages to go to your AI provider.
+
+- Your organisation can hide message text in Teams notifications. MyTwin then has nothing to read.
+- Teams may hold back phone notifications while you use it on a computer. To change that, turn off **When active on other devices** in the Teams app's notification settings.
+- MyTwin can't see replies you type in Teams itself.
+
 ## Privacy
 
 **There is no MyTwin server, so its makers can't see your messages, contacts, drafts or API keys.** There is no account, and no ads, analytics or crash reporting. The app connects only to the AI provider you set up, directly from your phone and with your own API key. That provider does receive messages, as described below.
@@ -115,11 +146,14 @@ The app says this on its first launch, and again under **Setup > Where your mess
 
 - Everyone is off by default. Until you switch someone on, MyTwin keeps their name, the app they used and when they wrote, but not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
 - For people you switch on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for, and so does your away note while it is on. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
-- MyTwin also uses Android's exact alarm and start-after-restart permissions, only for timed replies. Android grants both without asking.
+- **Emails, phone numbers and other numbers with 7 or more digits never go to the AI as they are**, whichever provider you use. `ContactMask` replaces each one with a placeholder such as `[number 1]`, and the phone puts the real one back into the draft. It goes by patterns, so it can miss details written in words ("asha at gmail dot com"), split over several messages or shorter. Names and street addresses are still sent. Anything new that goes into a prompt must pass through it.
+- If you switch on reminders for promises, each reply you send from MyTwin goes to the AI provider once more, with the messages it answers.
+- A backup file leaves the app only when you make one, and is encrypted with your password.
+- MyTwin also uses Android's exact alarm and start-after-restart permissions, for timed replies. The second one also brings back reminders. Android grants both without asking.
 - Messages, drafts and notes stay in the app's private storage and are excluded from Android backups. API keys are also encrypted with the Android Keystore.
 - Messages that look like one-time codes are skipped. The check matches common English wording, so it can miss some.
 - The accessibility service only reads. It never taps, types or scrolls, and it skips password fields and half-typed messages.
-- **Setup > Delete all data** removes everything on the phone, including API keys. It cannot remove what your AI provider already received.
+- **Setup > Delete all data** removes everything on the phone, including API keys. It cannot remove what your AI provider already received, or backup files you made.
 
 Other people's messages are in this data too. Consider whether they would be comfortable with it before you switch them on.
 
@@ -159,7 +193,8 @@ The app is written in Kotlin with Jetpack Compose and Room. The main code is in 
 | `history` | SMS history, WhatsApp and Meta importers, merging of duplicates |
 | `data` | Database, preferences, and the rules for what gets stored |
 | `ai` | Providers, prompts and encrypted key storage |
-| `draft` | From incoming message to draft, notification and send, now or later |
+| `draft` | From incoming message to draft, notification and send, now or later. Also reminders and the list of who wrote while you were away |
+| `backup` | The password-protected backup file |
 | `ui` | Screens |
 
 What differs between the editions is in `app/src/personal/` and `app/src/play/`, mainly in each `Edition.kt`.

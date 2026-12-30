@@ -28,6 +28,9 @@ class FakeAi : AiProvider {
     @Volatile var draft = "Yes, 6pm!"
     @Volatile var missing = "[]"
     @Volatile var urgency = "normal"
+    @Volatile var promise = ""
+    @Volatile var remindAt = ""
+    val promiseRequests get() = requests.filter { "remindAt" in it.schema.toString() }
     /** While set, answers wait for it, like a slow provider. */
     @Volatile var hold: CompletableDeferred<Unit>? = null
 
@@ -35,7 +38,9 @@ class FakeAi : AiProvider {
         requests += request
         hold?.await()
         failure?.let { throw it }
-        return if ("draft" in request.schema.toString()) {
+        return if ("remindAt" in request.schema.toString()) {
+            """{"promise":"$promise","remindAt":"$remindAt"}"""
+        } else if ("draft" in request.schema.toString()) {
             """{"intent":"plan","urgency":"$urgency","draft":"$draft","alternatives":["Can't, sorry"],"missingInfo":$missing}"""
         } else """{"profile":"Short and casual."}"""
     }

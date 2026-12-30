@@ -21,6 +21,7 @@ class CaptureAndReplyTest {
 
     @Test fun capturesEachChannelAndReplies() {
         for (channel in Edition.channels) {
+            app.graph.prefs.setChannel(channel, true)
             val sender = "Asha ${channel.label}"
             app.post(channel, sender, "Are you free?")
             assertTrue("$channel not captured", app.waitFor { CaptureStore.chats.value.any { it.contactName == sender } })
@@ -50,6 +51,16 @@ class CaptureAndReplyTest {
         app.post(Channel.MESSENGER, "Marker", "done")
         assertTrue(app.waitFor { CaptureStore.chats.value.any { it.contactName == "Marker" } })
         assertTrue(CaptureStore.chats.value.none { it.contactName == "Asha" })
+    }
+
+    @Test fun teamsIsOffUntilSwitchedOnAndNeverInThePlayEdition() {
+        assertFalse(Channel.TEAMS in app.graph.prefs.channels.value)
+        app.post(Channel.TEAMS, "Asha", "hi")
+        app.post(Channel.MESSENGER, "Marker", "done")
+        assertTrue(app.waitFor { CaptureStore.chats.value.any { it.contactName == "Marker" } })
+        assertTrue(CaptureStore.chats.value.none { it.contactName == "Asha" })
+        app.graph.prefs.setChannel(Channel.TEAMS, true)
+        assertEquals(Edition.readsOpenChats, Channel.TEAMS in app.graph.prefs.channels.value)
     }
 
     @Test fun readsNothingWithoutConsentWhereItIsNeeded() {
