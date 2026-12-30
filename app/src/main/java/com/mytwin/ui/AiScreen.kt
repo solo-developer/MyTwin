@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mytwin.Edition
 import com.mytwin.ai.AiException
 import com.mytwin.ai.ProviderConfig
 import com.mytwin.ai.ProviderId
@@ -72,9 +73,10 @@ fun AiScreen() {
     confirm?.let { id ->
         Confirm(
             "Use ${id.label}?",
-            "For contacts you switched on, their name, new messages, recent conversation, samples of your past replies and your notes will be sent to ${id.company}." +
-                (state.active?.let { " ${it.label} will no longer be used." } ?: ""),
-            "Use ${id.label}", { graph.providers.activate(id); confirm = null }, { confirm = null },
+            "For contacts you switched on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes will be sent to ${id.company}." +
+                (state.active?.let { " ${it.label} will no longer be used." } ?: "") +
+                (if (Edition.needsConsent) " You can stop this at any time with \"Turn off AI drafting\"." else ""),
+            if (Edition.needsConsent) "I agree" else "Use ${id.label}", { graph.providers.activate(id); confirm = null }, { confirm = null },
         )
     }
 }

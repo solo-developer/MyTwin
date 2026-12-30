@@ -2,6 +2,7 @@ package com.mytwin.data
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.mytwin.Edition
 import com.mytwin.capture.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,9 @@ class AppPrefs(private val prefs: SharedPreferences) {
     private val _privacyRead = MutableStateFlow(prefs.getBoolean(PRIVACY_READ, false))
     /** Whether the user has been told where their messages go. Asked before anything else in the app. */
     val privacyRead: StateFlow<Boolean> = _privacyRead.asStateFlow()
+
+    /** Where consent is needed, nothing may be read or stored without it. "Delete all data" withdraws it. */
+    val mayReadMessages: Boolean get() = !Edition.needsConsent || privacyRead.value
 
     fun setPrivacyRead() {
         prefs.edit { putBoolean(PRIVACY_READ, true) }
@@ -77,7 +81,7 @@ class AppPrefs(private val prefs: SharedPreferences) {
         prefs.getString(GENERAL, null), prefs.getBoolean(GENERAL_EDITED, false), prefs.getInt(GENERAL_COUNT, 0),
     )
 
-    private fun readChannels() = Channel.entries.filter { prefs.getBoolean(CHANNEL + it.name, true) }.toSet()
+    private fun readChannels() = Edition.channels.filter { prefs.getBoolean(CHANNEL + it.name, true) }.toSet()
 
     private companion object {
         const val CHANNEL = "channel."

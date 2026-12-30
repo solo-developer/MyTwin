@@ -5,16 +5,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Telephony.Sms
 
-data class SmsRow(val id: Long, val text: String, val fromMe: Boolean, val timestamp: Long)
-
 /** Reads the phone's own SMS store. RCS chats are not in it. */
-class SmsHistoryReader(private val context: Context) {
+class SmsHistoryReader(private val context: Context) : SmsHistory {
 
-    fun hasPermission() =
+    private fun hasPermission() =
         context.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-    /** Notifications don't say which number wrote, so find the message that was just stored. */
-    fun findThread(text: String, around: Long): Long? {
+    override fun findThread(text: String, around: Long): Long? {
         if (!hasPermission()) return null
         val threads = mutableSetOf<Long>()
         context.contentResolver.query(
@@ -27,8 +24,7 @@ class SmsHistoryReader(private val context: Context) {
         return threads.singleOrNull()
     }
 
-    /** Oldest first. */
-    fun read(threadId: Long, limit: Int = 1000): List<SmsRow> {
+    override fun read(threadId: Long, limit: Int): List<SmsRow> {
         if (!hasPermission()) return emptyList()
         val rows = mutableListOf<SmsRow>()
         context.contentResolver.query(

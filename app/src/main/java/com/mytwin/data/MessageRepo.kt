@@ -7,13 +7,14 @@ import com.mytwin.capture.SensitiveFilter
 import com.mytwin.history.ImportedChat
 import com.mytwin.history.MergeItem
 import com.mytwin.history.MessageMerger
-import com.mytwin.history.SmsHistoryReader
+import com.mytwin.history.SmsHistory
 import com.mytwin.screen.ScreenChat
 
 /** Decides which person a message belongs to, and stores it only if that person is switched on. */
 class MessageRepo(
     private val db: AppDatabase,
-    private val sms: SmsHistoryReader,
+    /** Null in the edition that has no SMS. */
+    private val sms: SmsHistory?,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val contacts = db.contacts()
@@ -47,7 +48,7 @@ class MessageRepo(
 
     private suspend fun resolve(chat: IncomingChat): Identity {
         val newest = chat.messages.last()
-        val thread = if (chat.channel == Channel.SMS) sms.findThread(newest.text, newest.timestamp) else null
+        val thread = if (chat.channel == Channel.SMS) sms?.findThread(newest.text, newest.timestamp) else null
         val byKey = contacts.byKey(chat.channel, chat.key)
 
         if (thread != null) {
@@ -78,7 +79,7 @@ class MessageRepo(
     /** Copies any SMS we don't have yet, both sides. */
     suspend fun syncSms(identity: Identity) {
         val thread = identity.smsThreadId ?: return
-        val rows = sms.read(thread).filterNot { SensitiveFilter.looksLikeOneTimeCode(it.text) }
+        val rows = sms?.read(thread).orEmpty().filterNot { SensitiveFilter.looksLikeOneTimeCode(it.text) }
         messages.insert(
             rows.map {
                 StoredMessage(

@@ -12,7 +12,6 @@ import com.mytwin.draft.DraftNotifier
 import com.mytwin.draft.DraftPipeline
 import com.mytwin.draft.SendLater
 import com.mytwin.draft.StyleProfiler
-import com.mytwin.history.SmsHistoryReader
 import com.mytwin.screen.ScreenStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,11 +39,10 @@ class AppGraph(
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val prefs = AppPrefs(context.getSharedPreferences("app$prefsSuffix", Context.MODE_PRIVATE))
     val providers = ProviderSettings.create(context, "providers$prefsSuffix")
-    val sms = SmsHistoryReader(context)
-    val repo = MessageRepo(db, sms)
+    val repo = MessageRepo(db, Edition.smsHistory(context))
     val profiler = StyleProfiler(db, prefs)
     val notifier = DraftNotifier(context)
-    private val sendLater = SendLater(context)
+    val sendLater = SendLater(context)
     val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, { prefs.aboutMe.value },
         sendLater, { it in prefs.channels.value }, waitMs)
 

@@ -101,7 +101,8 @@ fun ToneChips(enabled: Boolean, onUndo: (() -> Unit)?, onTone: (Tone) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LaterChips(d: DraftWithName, reply: String, enabled: Boolean, onPick: (Long) -> Unit) {
-    val pipeline = graph().pipeline
+    val graph = graph()
+    val pipeline = graph.pipeline
     val context = LocalContext.current
     val usual by produceState<Long?>(null, d.contactId) { value = pipeline.usualGap(d.contactId) }
     val suggested = ReplyTiming.suggest(usual, reply, System.currentTimeMillis() - d.draft.incomingAt)
@@ -114,6 +115,7 @@ fun LaterChips(d: DraftWithName, reply: String, enabled: Boolean, onPick: (Long)
             }
             ActionChip("Pick a time", { pickTime(context, onPick) }, enabled)
         }
+        if (!graph.sendLater.isExact) Hint("It can go out some minutes late if the phone is asleep. To always send on time, allow it in Setup.")
         Hint("After a long wait, ${d.channel.label} may no longer accept it. MyTwin tells you if so.")
     }
 }

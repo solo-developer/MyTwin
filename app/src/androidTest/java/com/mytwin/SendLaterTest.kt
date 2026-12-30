@@ -187,7 +187,7 @@ class SendLaterTest {
     @Test fun muchTooLateAsksInstead() {
         val d = drafted()
         schedule(d)
-        due(d, lateBy = 11 * 60_000)
+        due(d, lateBy = (if (app.graph.sendLater.isExact) 11 else 21) * 60_000L)
         assertHeld(d, "phone was off")
     }
 

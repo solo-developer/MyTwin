@@ -43,7 +43,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mytwin.Edition
+import com.mytwin.ai.DraftReport
 import com.mytwin.capture.CaptureStore
+import com.mytwin.capture.Channel
 import com.mytwin.capture.ReplySender
 import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
@@ -59,6 +62,7 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onSetup: (Int) -> Unit) {
     val providers by graph.providers.state.collectAsStateWithLifecycle()
     val listening by CaptureStore.listenerConnected.collectAsStateWithLifecycle()
 
+    val imported by remember(graph) { graph.db.messages().watchAnyImported() }.collectAsState(false)
     val someoneOn = contacts?.any { it.enabled }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -69,6 +73,10 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onSetup: (Int) -> Unit) {
             Section("Finish setting up") {
                 SetupStep(listening, "Turn on message reading", "MyTwin needs access to notifications to see new messages.", "Open setup") { onSetup(MainActivity.TAB_SETUP) }
                 SetupStep(providers.active != null, "Choose an AI provider", "Nothing is drafted until one is active.", "Set up AI") { onSetup(MainActivity.TAB_AI) }
+                if (Channel.SMS !in Edition.channels) SetupStep(
+                    imported, "Import a past chat",
+                    "MyTwin learns your tone from it. Without one, the first drafts sound general.", "Open contacts",
+                ) { onSetup(MainActivity.TAB_CONTACTS) }
                 SetupStep(
                     someoneOn == true, "Switch on a contact",
                     "MyTwin only drafts for people you switch on. They appear after they message you, or when you import a chat.", "Open contacts",
@@ -170,6 +178,10 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
     }
     var later by rememberSaveable(draftId) { mutableStateOf(false) }
 
+    var reporting by rememberSaveable(draftId) { mutableStateOf(false) }
+    // What the AI wrote, not what the user made of it.
+    if (reporting) ReportDialog((listOf(d.draft.text) + d.draft.alternatives).joinToString("\n\n")) { reporting = false }
+
     fun dismiss() { graph.scope.launch { graph.pipeline.dismiss(draftId) }; onClose() }
     val status = d.draft.status
     val gap = d.draft.hasGap(text)
@@ -200,7 +212,10 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
                     )
                     if (d.draft.missingInfo.isNotEmpty()) Note("Fill in: ${d.draft.missingInfo.joinToString("; ")}", NoteKind.NEEDS_YOU)
                     if (d.draft.lowConfidence) Hint("Low confidence: there isn't enough history with ${d.contactName} yet to match your tone.")
-                    if (d.draft.contextStale) Hint("Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies.")
+                    if (d.draft.contextStale) Hint(
+                        if (Edition.readsOpenChats) "Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies."
+                        else "Context may be incomplete: MyTwin can't see replies you wrote in ${d.channel.label} itself. Importing the chat again adds them.",
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ToneChips(!busy, before?.let { { undo(it) } }) { rewrite(it.with(request)) }
                     }
@@ -209,6 +224,7 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
                         Text("Other ways to answer", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall)
                         d.draft.alternatives.forEach { alt -> OptionBubble(alt, !busy) { text = alt } }
                     }
+                    if (DraftReport.isAvailable) TextButton({ reporting = true }) { Text("Report this draft") }
                 }
             }
         }

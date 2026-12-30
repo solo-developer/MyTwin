@@ -8,6 +8,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import com.mytwin.BuildConfig
+import com.mytwin.Edition
 import com.mytwin.MyTwinApp
 import kotlinx.coroutines.launch
 
@@ -39,6 +40,7 @@ class MessageListenerService : NotificationListenerService() {
 
     private fun handle(sbn: StatusBarNotification) {
         val graph = (application as MyTwinApp).graph
+        if (!graph.prefs.mayReadMessages) return
         val channel = channelOf(sbn)?.takeIf { it in graph.prefs.channels.value } ?: return
         val chat = NotificationParser.parse(sbn.toRaw(channel)) ?: return
         if (chat.isGroup) return
@@ -50,9 +52,9 @@ class MessageListenerService : NotificationListenerService() {
         if (BuildConfig.DEBUG && sbn.packageName == packageName) {
             // Debug builds can post imitation chat notifications; see FakeMessageReceiver.
             val fake = sbn.notification.extras.getString(EXTRA_FAKE_CHANNEL) ?: return null
-            return Channel.entries.firstOrNull { it.name == fake }
+            return Edition.channels.firstOrNull { it.name == fake }
         }
-        return Channel.forPackage(sbn.packageName, Channel.defaultSmsPackage(this))
+        return Channel.forPackage(sbn.packageName, if (Channel.SMS in Edition.channels) Channel.defaultSmsPackage(this) else null)
     }
 
     private fun StatusBarNotification.toRaw(channel: Channel): RawNotification {

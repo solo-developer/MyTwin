@@ -54,10 +54,11 @@ class TestApp(private val waitMs: Long = 300, private val fakeAi: Boolean = true
         graph = AppGraph(context, db, ".test", waitMs, if (fakeAi) ({ ai }) else null)
         graph.prefs.clear()
         graph.providers.clear()
+        graph.prefs.setPrivacyRead()
         app.testGraph = graph
         inst.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
-        inst.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.READ_SMS)
-        shell("cmd notification allow_listener com.mytwin/com.mytwin.capture.MessageListenerService")
+        if (Channel.SMS in Edition.channels) inst.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.READ_SMS)
+        shell("cmd notification allow_listener ${context.packageName}/com.mytwin.capture.MessageListenerService")
         assertTrue("listener never connected", waitFor { CaptureStore.listenerConnected.value })
         CaptureStore.clear()
         FakeReplyReceiver.replies.clear()

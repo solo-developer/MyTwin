@@ -19,35 +19,48 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mytwin.BuildConfig
+import com.mytwin.Edition
+import com.mytwin.ai.DraftReport
 import com.mytwin.ai.ProviderId
+import com.mytwin.capture.Channel
 
 /**
  * Says where messages go. Every line here is a promise: change it together with the code it
  * describes, mainly PromptBuilder, DraftPipeline, StyleProfiler and MessageRepo.
  *
- * [onContinue] is set on the first launch, before anything is set up; [onBack] when opened from Setup.
+ * [onContinue] and [onDecline] are set on the first launch, before anything is set up; [onBack] when opened
+ * from Setup. Where consent is needed, this is what the user agrees to, so it must name all data used.
  */
 @Composable
-fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null) = Column(Modifier.fillMaxSize()) {
+fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null, onDecline: () -> Unit = {}) = Column(Modifier.fillMaxSize()) {
     val providers by graph().providers.state.collectAsStateWithLifecycle()
     if (onBack != null) IconButton(onBack, Modifier.padding(start = 4.dp, top = 8.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
     Column(
         Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        ScreenTitle("We can't see your messages", "MyTwin has no server. Your messages, contacts, drafts and API keys are never sent to us.")
+        ScreenTitle(
+            "We can't see your messages",
+            // What the user agrees to comes first, so that nobody can agree without having seen it.
+            (if (Edition.needsConsent) "To draft replies, MyTwin reads message notifications from WhatsApp, Messenger and Instagram, also while it is closed, and sends chats of people you switch on to an AI provider you choose.\n\n" else "") +
+                "MyTwin has no server. Your messages, contacts, drafts and API keys are never sent to us.",
+        )
         Topic(Icons.Default.Lock, "What is stored on your phone") {
             Text("Messages, drafts, notes and settings are kept in MyTwin's private storage. Other apps can't open it, and it is never backed up. API keys are also encrypted.")
             Text("There is no account to create, and no ads, analytics or crash reports.")
+            if (DraftReport.isAvailable) Text("The one exception is a draft you choose to report: we receive only what the report shows you.")
         }
         Topic(Icons.AutoMirrored.Filled.Send, "What leaves your phone") {
             Text("An AI writes the drafts, so it has to read the chat. For people you switch on, MyTwin sends these to the AI provider you choose:")
@@ -68,8 +81,10 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
         Topic(TwinIcons.People, "You choose who") {
             Point("Everyone is off at first. While someone is off, MyTwin keeps their name, the app they used and when they wrote, but not their new messages.")
             Point("Chats you import are stored on this phone, but not sent until you switch that person on.")
-            Point("Only your SMS app, WhatsApp, Messenger and Instagram are read, although Android's notification permission covers every app. Group chats are ignored.")
-            Point("Password fields are never read. Messages with one-time codes are skipped, but an unusual one can be missed.")
+            if (Channel.SMS in Edition.channels) Point("Only your SMS app, WhatsApp, Messenger and Instagram are read, although Android's notification permission covers every app. Group chats are ignored.")
+            else Point("Only WhatsApp, Messenger and Instagram are read, although Android's notification permission covers every app. Group chats are ignored.")
+            if (Edition.readsOpenChats) Point("Password fields are never read. Messages with one-time codes are skipped, but an unusual one can be missed.")
+            else Point("Messages with one-time codes are skipped, but an unusual one can be missed.")
             Hint("Other people's words are sent too. Consider whether they would mind before you switch them on.")
         }
         Topic(Icons.Default.Delete, "Deleting your data") {
@@ -79,10 +94,26 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
     // Always in view, so the way on never needs a scroll.
     if (onContinue != null) Surface(color = MaterialTheme.colorScheme.card) {
         Column(Modifier.fillMaxWidth().padding(16.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
-            Hint("You can read this again in Setup.")
-            Button(onContinue, Modifier.fillMaxWidth()) { Text("Continue") }
+            if (Edition.needsConsent) {
+                Hint("If you agree, MyTwin reads and stores messages as described here. Before anything goes to an AI provider, you choose the provider and are asked again.")
+                PrivacyPolicyLink()
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                    TextButton(onDecline, Modifier.weight(1f)) { Text("No thanks") }
+                    Button(onContinue, Modifier.weight(1f)) { Text("I agree") }
+                }
+            } else {
+                Hint("You can read this again in Setup.")
+                Button(onContinue, Modifier.fillMaxWidth()) { Text("Continue") }
+            }
         }
     }
+}
+
+/** The full policy on the web, which Google Play wants reachable from the app. */
+@Composable
+fun PrivacyPolicyLink() {
+    val browser = LocalUriHandler.current
+    if (BuildConfig.PRIVACY_URL.isNotEmpty()) TextButton({ browser.openUri(BuildConfig.PRIVACY_URL) }) { Text("Privacy policy") }
 }
 
 @Composable

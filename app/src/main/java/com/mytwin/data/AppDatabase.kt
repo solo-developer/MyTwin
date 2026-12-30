@@ -80,6 +80,8 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM StoredMessage m JOIN Identity i ON i.id = m.identityId WHERE i.contactId = :contactId")
     fun watchCount(contactId: Long): Flow<Int>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM StoredMessage WHERE source = 'IMPORT')") fun watchAnyImported(): Flow<Boolean>
+
     /** The user's own messages, only to people who are switched on. */
     @Query(
         "SELECT m.text FROM StoredMessage m JOIN Identity i ON i.id = m.identityId JOIN Contact c ON c.id = i.contactId " +

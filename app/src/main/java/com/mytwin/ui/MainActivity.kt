@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
                 val prefs = graph().prefs
                 val privacyRead by prefs.privacyRead.collectAsStateWithLifecycle()
                 if (!privacyRead) {
-                    Scaffold { insets -> Box(Modifier.padding(insets)) { PrivacyScreen(onContinue = { privacy = false; tab = 0; prefs.setPrivacyRead() }) } }
+                    Scaffold { insets -> Box(Modifier.padding(insets)) { PrivacyScreen(onContinue = { privacy = false; tab = 0; prefs.setPrivacyRead() }, onDecline = ::finish) } }
                     return@MyTwinTheme
                 }
 

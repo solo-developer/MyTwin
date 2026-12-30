@@ -4,7 +4,9 @@ An Android app that drafts replies to your messages in your own tone, matched to
 
 When someone you have switched on messages you, MyTwin reads the notification, asks the AI provider you chose for a draft, and shows it as a pop-up notification. You send it now or later, edit it, or swipe it away. **Nothing is ever sent without your tap**, either now or at a time you pick.
 
-It is built for personal use: you install it yourself, there is no MyTwin server, and you bring your own AI provider.
+There is no MyTwin server, and you bring your own AI provider.
+
+There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out what Google restricts: SMS and reading open chats. See [Publishing the Play edition](docs/play-release.md).
 
 ## Status
 
@@ -89,7 +91,7 @@ DeepSeek's privacy policy says it stores data in China and may use it to train i
 
 **There is no MyTwin server, so its makers can't see your messages, contacts, drafts or API keys.** There is no account, and no ads, analytics or crash reporting. The app connects only to the AI provider you set up, directly from your phone and with your own API key. That provider does receive messages, as described below.
 
-The app says this on its first launch, and again under **Setup > Where your messages go**. If you change what is stored or sent, update `PrivacyScreen.kt` and this section too.
+The app says this on its first launch, and again under **Setup > Where your messages go**. If you change what is stored or sent, update `PrivacyScreen.kt`, `docs/privacy-policy.md` and this section too.
 
 - Everyone is off by default. Until you switch someone on, MyTwin keeps their name, the app they used and when they wrote, but not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
 - For people you switch on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
@@ -106,11 +108,13 @@ Other people's messages are in this data too. Consider whether they would be com
 You need JDK 17 or later and the Android SDK (platform 36). Android Studio provides both. If the SDK is not found, set `ANDROID_HOME`.
 
 ```sh
-./gradlew :app:assembleDebug          # build the app
-./gradlew :app:installDebug           # install on a phone connected over USB
-./gradlew :app:testDebugUnitTest      # unit tests
-./gradlew :app:connectedDebugAndroidTest   # device tests; use an emulator. Uninstalls the app afterwards, with its data
+./gradlew :app:assemblePersonalDebug          # build the app
+./gradlew :app:installPersonalDebug           # install on a phone connected over USB
+./gradlew :app:testPersonalDebugUnitTest      # unit tests
+./gradlew :app:connectedPersonalDebugAndroidTest   # device tests; use an emulator. Uninstalls the app afterwards, with its data
 ```
+
+For the Play edition, write `Play` instead of `Personal`. The device tests run on every connected device, so disconnect your phone first.
 
 On Windows Command Prompt or PowerShell, use `.\gradlew.bat`.
 
@@ -131,12 +135,14 @@ The app is written in Kotlin with Jetpack Compose and Room. The main code is in 
 | Folder | Contents |
 |---|---|
 | `capture` | Reads chat notifications and sends replies through them |
-| `screen` | Reads the open chat through accessibility |
+| `screen` | Reads the open chat through accessibility. The service itself is in `app/src/personal/` |
 | `history` | SMS history, WhatsApp and Meta importers, merging of duplicates |
 | `data` | Database, preferences, and the rules for what gets stored |
 | `ai` | Providers, prompts and encrypted key storage |
 | `draft` | From incoming message to draft, notification and send, now or later |
 | `ui` | Screens |
+
+What differs between the editions is in `app/src/personal/` and `app/src/play/`, mainly in each `Edition.kt`.
 
 To support Messenger or Instagram screen reading, turn on **Save masked layouts** in Setup, open a chat, and write a reader for the saved layout to replace `PendingScreenReader`.
 

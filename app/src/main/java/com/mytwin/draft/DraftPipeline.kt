@@ -322,7 +322,7 @@ class DraftPipeline(
             val canSeeAnswer = identity.smsThreadId != null || (identity.twoSidedAt ?: 0) >= (openedAt ?: 0) - SCREEN_SLACK_MS
             val why = when {
                 (CaptureStore.newestAt(draft.chatKey) ?: 0) > (draft.newestAt ?: 0) -> "A new message came in."
-                now - dueAt > LATE_MS -> "It was due at ${notifier.time(dueAt)}, but the phone was off or asleep."
+                now - dueAt > LATE_MS + (if (sendLater.isExact) 0 else SendLater.WINDOW_MS) -> "It was due at ${notifier.time(dueAt)}, but the phone was off or asleep."
                 openedAt != null && !canSeeAnswer -> "You opened this chat, so you may have answered already."
                 else -> null
             }

@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mytwin.Edition
 import com.mytwin.capture.Channel
 import com.mytwin.history.ImportException
 import com.mytwin.history.ImportReader
@@ -56,7 +59,17 @@ class ImportActivity : ComponentActivity() {
         }
         val channel = intent.getStringExtra(EXTRA_CHANNEL)?.let { name -> Channel.entries.firstOrNull { it.name == name } }
         val contactId = intent.getLongExtra(EXTRA_CONTACT, -1).takeIf { it >= 0 }
-        setContent { MyTwinTheme { Scaffold { p -> ImportScreen(uris, channel, contactId, Modifier.padding(p), ::finish) } } }
+        setContent {
+            MyTwinTheme {
+                val prefs = graph().prefs
+                val agreed by prefs.privacyRead.collectAsStateWithLifecycle()
+                Scaffold { p ->
+                    // A chat can be shared here before the app was ever opened.
+                    if (Edition.needsConsent && !agreed) Box(Modifier.padding(p)) { PrivacyScreen(onContinue = prefs::setPrivacyRead, onDecline = ::finish) }
+                    else ImportScreen(uris, channel, contactId, Modifier.padding(p), ::finish)
+                }
+            }
+        }
     }
 
     companion object {

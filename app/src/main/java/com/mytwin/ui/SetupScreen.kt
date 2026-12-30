@@ -1,7 +1,6 @@
 package com.mytwin.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -43,6 +42,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mytwin.Edition
 import com.mytwin.ai.AiException
 import com.mytwin.capture.CaptureStore
 import com.mytwin.capture.Channel
@@ -68,7 +68,6 @@ private fun PermissionRow(icon: ImageVector, label: String, why: String, on: Boo
 
 private fun Context.has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-@SuppressLint("BatteryLife") // A sideloaded personal app; without this, drafts stop arriving on some phones.
 @Composable
 fun SetupScreen(onPrivacy: () -> Unit) {
     val graph = graph()
@@ -99,6 +98,7 @@ fun SetupScreen(onPrivacy: () -> Unit) {
                     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
                 )
             }
+            val exact = remember(checked) { graph.sendLater.isExact }
             PermissionRow(Icons.Default.Notifications, "Read message notifications", "To see new messages. Required.", listener) {
                 context.startActivity(
                     Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
@@ -112,28 +112,30 @@ fun SetupScreen(onPrivacy: () -> Unit) {
                     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                 )
             }
-            PermissionRow(Icons.Default.Email, "Read SMS history", "To learn your tone from past texts.", granted.second) {
+            if (Channel.SMS in Edition.channels) PermissionRow(Icons.Default.Email, "Read SMS history", "To learn your tone from past texts.", granted.second) {
                 ask.launch(Manifest.permission.READ_SMS)
             }
-            PermissionRow(TwinIcons.Eye, "Read open chats", "To see replies you type in WhatsApp, Messenger and Instagram.", screenOn) {
+            if (Edition.readsOpenChats) PermissionRow(TwinIcons.Eye, "Read open chats", "To see replies you type in WhatsApp, Messenger and Instagram.", screenOn) {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
-            PermissionRow(TwinIcons.Battery, "Run in the background", "Some phones stop apps to save battery.", granted.third) {
-                context.startActivity(
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()),
-                )
+            if (Edition.asksForExactTiming) PermissionRow(TwinIcons.Clock, "Send timed replies on time", "Otherwise they can go out some minutes late when the phone is asleep.", exact) {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()))
+            }
+            PermissionRow(TwinIcons.Battery, "Run in the background", Edition.BATTERY_WHY, granted.third) {
+                context.startActivity(Edition.batterySettings(context))
             }
             Hint("If a setting is greyed out, open MyTwin's App info, tap the menu and choose \"Allow restricted settings\".")
         }
         AboutYou()
         Section("Platforms") {
-            Channel.entries.forEach { ch -> SwitchRow(ch.label, ch in channels) { graph.prefs.setChannel(ch, it) } }
-            SwitchRow("Read open chats", screenReading, graph.prefs::setScreenReading)
+            Edition.channels.forEach { ch -> SwitchRow(ch.label, ch in channels) { graph.prefs.setChannel(ch, it) } }
+            if (Edition.readsOpenChats) SwitchRow("Read open chats", screenReading, graph.prefs::setScreenReading)
         }
-        ScreenCheck()
+        if (Edition.readsOpenChats) ScreenCheck()
         Section("Your data") {
             Text("MyTwin has no server, so we can't see your messages. They are stored on this phone, and only the AI provider you choose receives them, to write drafts.")
             TextButton(onPrivacy) { Text("Where your messages go") }
+            PrivacyPolicyLink()
             TextButton({ deleting = true }) { Text("Delete all data", color = MaterialTheme.colorScheme.error) }
         }
     }
