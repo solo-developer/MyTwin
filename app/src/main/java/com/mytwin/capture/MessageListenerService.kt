@@ -9,14 +9,18 @@ import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import com.mytwin.BuildConfig
 import com.mytwin.MyTwinApp
+import kotlinx.coroutines.launch
 
 /** Receives notifications from the supported chat apps. Never logs message text. */
 class MessageListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
-        CaptureStore.setConnected(true)
         // Pick up messages that arrived while we were not running.
         runCatching { activeNotifications }.getOrNull()?.forEach(::handle)
+        // Last: a timed reply waits for this, and must see those messages first.
+        CaptureStore.setConnected(true)
+        val graph = (application as MyTwinApp).graph
+        graph.scope.launch { graph.pipeline.setAlarmsAgain() }
     }
 
     override fun onListenerDisconnected() {
@@ -25,6 +29,13 @@ class MessageListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = handle(sbn)
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification, ranking: RankingMap?, reason: Int) {
+        // Chat apps take their notification away when the chat is opened, also on a linked computer.
+        if (reason != REASON_APP_CANCEL && reason != REASON_APP_CANCEL_ALL && reason != REASON_CLICK) return
+        val channel = channelOf(sbn) ?: return
+        NotificationParser.parse(sbn.toRaw(channel))?.let { CaptureStore.markOpened(it.key) }
+    }
 
     private fun handle(sbn: StatusBarNotification) {
         val graph = (application as MyTwinApp).graph

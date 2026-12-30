@@ -6,10 +6,12 @@ import com.mytwin.ai.DraftContext
 import com.mytwin.ai.EditExample
 import com.mytwin.ai.PromptBuilder
 import com.mytwin.ai.PromptLine
+import com.mytwin.ai.WritingHabits
 import com.mytwin.ai.draftReply
 import com.mytwin.capture.CaptureStore
 import com.mytwin.capture.Channel
 import com.mytwin.capture.IncomingChat
+import com.mytwin.capture.MessageListenerService
 import com.mytwin.capture.ReplySender
 import com.mytwin.data.AppDatabase
 import com.mytwin.data.Draft
@@ -21,9 +23,11 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 
@@ -37,6 +41,8 @@ class DraftPipeline(
     private val scope: CoroutineScope,
     private val provider: () -> AiProvider,
     private val aboutMe: () -> String?,
+    private val sendLater: SendLater,
+    private val isOn: (Channel) -> Boolean,
     private val waitMs: Long = 5_000,
 ) {
     private val storing = Mutex()
@@ -47,6 +53,14 @@ class DraftPipeline(
 
     fun onIncoming(chat: IncomingChat): Job = scope.launch {
         val identity = storing.withLock { repo.recordIncoming(chat) } ?: return@launch
+        val newestAt = chat.messages.last().timestamp
+        val isMediaOnly = chat.messages.takeLastWhile { !it.fromMe }.all { it.isMedia }
+        changing.withLock {
+            // At once, not after the AI has answered: the reply may be due in seconds.
+            db.drafts().open(identity.id).filter { it.status == DraftStatus.SCHEDULED && newestAt > (it.newestAt ?: 0) }
+                // Usually a new draft follows and makes the sound.
+                .forEach { holdLocked(it, "A new message came in.", alert = isMediaOnly) }
+        }
         val waiting = chat.messages.takeLastWhile { !it.fromMe }
         // A photo or voice note alone gets no draft: the AI can't see it.
         val incomingAt = waiting.lastOrNull { !it.isMedia }?.timestamp ?: return@launch
@@ -91,11 +105,20 @@ class DraftPipeline(
             identityId = identityId, chatKey = chatKey, packageName = packageName,
             incoming = incoming, incomingAt = incomingAt, createdAt = System.currentTimeMillis(),
         )
-        val draft = generate(base) ?: return
+        val approved = db.drafts().open(identityId).firstNotNullOfOrNull { it.finalText }
+        val draft = generate(base, unsent = approved) ?: return
         changing.withLock {
+            // Again, because one may have been scheduled while the AI was working.
+            val held = db.drafts().open(identityId).firstOrNull { it.finalText != null }
+            if (draft.status == DraftStatus.FAILED && held != null) {
+                val kept = held.copy(incoming = draft.incoming, incomingAt = draft.incomingAt)
+                holdLocked(kept, "A new message came in, and there is no new draft: ${draft.error}", alert = true)
+                return
+            }
             closeOpenLocked(identityId)
-            val id = db.drafts().insert(draft)
-            notifyFor(draft.copy(id = id))
+            val offered = (listOfNotNull(held?.finalText) + draft.alternatives).filter { it != draft.text }.distinct()
+            val id = db.drafts().insert(draft.copy(alternatives = offered))
+            notifyFor(draft.copy(id = id, alternatives = offered))
         }
     }
 
@@ -103,7 +126,7 @@ class DraftPipeline(
      * Returns null when no draft is wanted any more. Provider errors become a FAILED draft.
      * With a [request], rewrites [previous] the way the user asked.
      */
-    private suspend fun generate(draft: Draft, request: String? = null, previous: String = draft.text): Draft? {
+    private suspend fun generate(draft: Draft, request: String? = null, previous: String = draft.reply, unsent: String? = null): Draft? {
         var identity = db.contacts().identity(draft.identityId) ?: return null
         repo.syncSms(identity)
         identity = db.contacts().identity(draft.identityId) ?: return null
@@ -114,6 +137,9 @@ class DraftPipeline(
             val ai = provider()
             val style = profiler.styleFor(contact, ai)
             val history = db.messages().newestForContact(contact.id, 500)
+            val own = history.filter { it.message.fromMe }.map { it.message.text }
+            val habits = WritingHabits.of(if (own.size >= StyleProfiler.MIN_OWN) own else db.messages().ownTexts(200))
+            fun natural(text: String) = if (habits?.usesLongDashes == true) text else WritingHabits.withoutLongDashes(text)
             val reply = ai.draftReply(
                 PromptBuilder.DRAFT_SYSTEM,
                 PromptBuilder.draftUser(
@@ -132,14 +158,17 @@ class DraftPipeline(
                         zone = ZoneId.systemDefault(),
                         contactNotes = contact.notes,
                         ownerNotes = aboutMe(),
+                        habits = habits,
+                        unsentReply = unsent,
                         request = request,
                         previousDraft = previous.takeIf { request != null },
                     ),
                 ),
             )
             draft.copy(
-                intent = reply.intent, urgency = reply.urgency, text = reply.draft,
-                alternatives = reply.alternatives.filter { it.isNotBlank() }.take(2), missingInfo = reply.missingInfo,
+                intent = reply.intent, urgency = reply.urgency, text = natural(reply.draft), finalText = null, sendAt = null,
+                alternatives = reply.alternatives.map(::natural).filter { it.isNotBlank() }.take(2),
+                missingInfo = reply.missingInfo,
                 lowConfidence = db.messages().ownCount(contact.id) < StyleProfiler.MIN_OWN,
                 contextStale = isStale(identity), status = DraftStatus.READY, error = null,
             )
@@ -195,41 +224,153 @@ class DraftPipeline(
         // A double tap must not send twice.
         if (draft.status == DraftStatus.SENT) return true
         if (!ReplySender.send(context, draft.chatKey, text)) return false
-        db.drafts().update(draft.copy(status = DraftStatus.SENT, finalText = text))
-        repo.recordSent(draft.identityId, text)
-        notifier.cancel(draft.id)
+        markSentLocked(draft, text)
         return true
+    }
+
+    private suspend fun markSentLocked(draft: Draft, text: String) {
+        db.drafts().update(draft.copy(status = DraftStatus.SENT, finalText = text, error = null))
+        repo.recordSent(draft.identityId, text)
+        sendLater.cancel(draft.id)
+        notifier.cancel(draft.id)
     }
 
     /** Send was tapped on the notification. If that fails, the notification offers to copy the reply. */
     suspend fun sendFromNotification(draftId: Long) {
         val draft = db.drafts().get(draftId) ?: return
-        if (draft.missingInfo.isNotEmpty() || send(draftId, draft.text)) return
+        if (draft.needsInput || send(draftId, draft.reply)) return
+        couldNotSend(draft)
+    }
+
+    private suspend fun couldNotSend(draft: Draft) {
         val identity = db.contacts().identity(draft.identityId) ?: return
         val contact = db.contacts().contact(identity.contactId) ?: return
         notifier.showCouldNotSend(draft, contact.name, identity.channel)
     }
 
-    suspend fun dismiss(draftId: Long) = changing.withLock {
+    /**
+     * Sends exactly [text] at [at]. Call only from a user tap. Returns false if that is already
+     * impossible, in which case a notification offers to copy the reply.
+     */
+    suspend fun schedule(draftId: Long, text: String, at: Long): Boolean = changing.withLock {
+        val draft = db.drafts().get(draftId) ?: return false
+        if (draft.status == DraftStatus.SCHEDULED) return true
+        if (draft.status != DraftStatus.READY || text.isBlank() || draft.hasGap(text)) return false
+        val approved = draft.copy(finalText = text, error = null)
+        if (CaptureStore.replyAction(draft.chatKey) == null) {
+            couldNotSend(approved)
+            return false
+        }
+        // What happened in the chat before this tap doesn't count against the reply.
+        CaptureStore.forgetOpened(draft.chatKey)
+        val scheduled = approved.copy(
+            status = DraftStatus.SCHEDULED, sendAt = at, newestAt = CaptureStore.newestAt(draft.chatKey) ?: draft.incomingAt,
+        )
+        db.drafts().update(scheduled)
+        sendLater.set(draftId, at)
+        notifyFor(scheduled)
+        return true
+    }
+
+    /** "Send in ..." was tapped on the notification. */
+    suspend fun scheduleFromNotification(draftId: Long, wait: Long) {
+        val draft = db.drafts().get(draftId) ?: return
+        if (!draft.needsInput) schedule(draftId, draft.reply, System.currentTimeMillis() + wait)
+    }
+
+    /** Back to a normal draft, with the approved text kept. */
+    suspend fun unschedule(draftId: Long) = changing.withLock {
+        val draft = db.drafts().get(draftId)?.takeIf { it.status == DraftStatus.SCHEDULED } ?: return@withLock
+        val ready = draft.copy(status = DraftStatus.READY, sendAt = null)
+        sendLater.cancel(draftId)
+        db.drafts().update(ready)
+        notifyFor(ready)
+    }
+
+    /** Stops a timed reply and says why. The draft stays open. */
+    private suspend fun holdLocked(draft: Draft, why: String, alert: Boolean) {
+        val held = draft.copy(status = DraftStatus.READY, sendAt = null, error = "Not sent yet. $why")
+        sendLater.cancel(draft.id)
+        db.drafts().update(held)
+        // Updating a notification is silent, a new one is not.
+        if (alert) notifier.cancel(draft.id)
+        notifyFor(held, why)
+    }
+
+    /** The time of a scheduled reply has come. Sends it only if nothing has changed since the user approved it. */
+    suspend fun sendDue(draftId: Long) {
+        if (db.drafts().get(draftId)?.status != DraftStatus.SCHEDULED) return
+        if (!CaptureStore.listenerConnected.value) {
+            // The alarm started the app. Android brings back the chat's notification, and with it the way to reply.
+            MessageListenerService.reconnect(context)
+            withTimeoutOrNull(LISTENER_WAIT_MS) { CaptureStore.listenerConnected.first { it } }
+        }
+        changing.withLock {
+            val draft = db.drafts().get(draftId)?.takeIf { it.status == DraftStatus.SCHEDULED } ?: return
+            val text = draft.finalText ?: return
+            val dueAt = draft.sendAt ?: return
+            val now = System.currentTimeMillis()
+            if (now < dueAt - 500) return sendLater.set(draftId, dueAt)
+
+            val before = db.contacts().identity(draft.identityId) ?: return
+            repo.syncSms(before)
+            val identity = db.contacts().identity(draft.identityId) ?: return
+            val isWanted = db.contacts().contact(identity.contactId)?.enabled == true && isOn(identity.channel)
+            if (!isWanted || repo.isAnswered(identity.id)) return dismissLocked(draftId)
+
+            val openedAt = CaptureStore.openedAt(draft.chatKey)
+            val canSeeAnswer = identity.smsThreadId != null || (identity.twoSidedAt ?: 0) >= (openedAt ?: 0) - SCREEN_SLACK_MS
+            val why = when {
+                (CaptureStore.newestAt(draft.chatKey) ?: 0) > (draft.newestAt ?: 0) -> "A new message came in."
+                now - dueAt > LATE_MS -> "It was due at ${notifier.time(dueAt)}, but the phone was off or asleep."
+                openedAt != null && !canSeeAnswer -> "You opened this chat, so you may have answered already."
+                else -> null
+            }
+            if (why != null) return holdLocked(draft, why, alert = true)
+
+            // Before sending, so that a crash in between can never send it twice.
+            val ready = draft.copy(status = DraftStatus.READY, sendAt = null)
+            db.drafts().update(ready)
+            if (ReplySender.send(context, draft.chatKey, text)) markSentLocked(ready, text) else couldNotSend(ready)
+        }
+    }
+
+    /** Android forgets alarms on a restart, an update or a forced stop. Overdue ones ring at once. */
+    suspend fun setAlarmsAgain() = db.drafts().scheduled().forEach { sendLater.set(it.id, it.sendAt ?: 0) }
+
+    /** How long the user usually takes to answer this person. */
+    suspend fun usualGap(contactId: Long): Long? = ReplyTiming.usualGap(db.messages().newestForContact(contactId, 500))
+
+    suspend fun dismiss(draftId: Long) = changing.withLock { dismissLocked(draftId) }
+
+    private suspend fun dismissLocked(draftId: Long) {
         db.drafts().dismiss(listOf(draftId))
+        forget(draftId)
+    }
+
+    /** Takes away a draft's notification and alarm. */
+    fun forget(draftId: Long) {
+        sendLater.cancel(draftId)
         notifier.cancel(draftId)
     }
 
     private suspend fun closeOpen(identityId: Long) = changing.withLock { closeOpenLocked(identityId) }
 
     private suspend fun closeOpenLocked(identityId: Long) {
-        val open = db.drafts().openIds(identityId)
+        val open = db.drafts().open(identityId).map { it.id }
         db.drafts().dismiss(open)
-        open.forEach(notifier::cancel)
+        open.forEach(::forget)
     }
 
-    private suspend fun notifyFor(draft: Draft) {
+    private suspend fun notifyFor(draft: Draft, heldBecause: String? = null) {
         val identity = db.contacts().identity(draft.identityId) ?: return
         val contact = db.contacts().contact(identity.contactId) ?: return
-        notifier.show(draft, contact.name, identity.channel)
+        val wait = ReplyTiming.suggest(usualGap(contact.id), draft.reply, System.currentTimeMillis() - draft.incomingAt)
+        notifier.show(draft, contact.name, identity.channel, wait, heldBecause)
     }
 
-    fun forgetEverything() {
+    suspend fun forgetEverything() {
+        db.drafts().scheduled().forEach { sendLater.cancel(it.id) }
         pending.values.forEach { it.cancel() }
         pending.clear()
         lastScreen.clear()
@@ -238,6 +379,10 @@ class DraftPipeline(
 
     private companion object {
         const val RECENT = 20
+        const val LISTENER_WAIT_MS = 5_000L
+        const val LATE_MS = 10 * 60 * 1000L
+        /** Reading the chat and losing its notification happen at about the same time, in either order. */
+        const val SCREEN_SLACK_MS = 5_000L
         const val STALE_MS = 3 * 24 * 60 * 60 * 1000L
     }
 }

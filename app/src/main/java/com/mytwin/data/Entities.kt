@@ -56,7 +56,8 @@ data class StoredMessage(
     val externalId: String? = null,
 )
 
-enum class DraftStatus { READY, FAILED, SENT, DISMISSED }
+/** SCHEDULED: the user approved [Draft.finalText] to go out at [Draft.sendAt]. */
+enum class DraftStatus { READY, FAILED, SCHEDULED, SENT, DISMISSED }
 
 @Entity(
     indices = [Index("identityId"), Index("chatKey", "incomingAt")],
@@ -82,9 +83,19 @@ data class Draft(
     val contextStale: Boolean = false,
     val status: DraftStatus = DraftStatus.READY,
     val error: String? = null,
+    /** What the user approved: sent, scheduled, or held back after being scheduled. */
     val finalText: String? = null,
     val createdAt: Long,
+    val sendAt: Long? = null,
+    /** The newest message in the chat when the user scheduled the reply. A later one holds it back. */
+    val newestAt: Long? = null,
 ) {
+    /** The text to show and send. */
+    val reply: String get() = finalText ?: text
+
+    /** The user has to fill something in before this can be sent. */
+    val needsInput: Boolean get() = missingInfo.isNotEmpty() && (finalText == null || hasGap(finalText))
+
     /** Gaps look like [time]. Sending one by accident would be embarrassing. */
     fun hasGap(reply: String) = missingInfo.isNotEmpty() && GAP.containsMatchIn(reply)
 

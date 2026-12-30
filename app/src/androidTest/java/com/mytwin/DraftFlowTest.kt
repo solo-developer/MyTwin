@@ -165,7 +165,7 @@ class DraftFlowTest {
         val n = awaitShown()
         val channel = app.context.getSystemService(NotificationManager::class.java).getNotificationChannel(n.channelId)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
-        assertEquals(listOf("Send", "Edit", "Dismiss"), n.actions.map { it.title.toString() })
+        assertEquals(listOf("Send", "Send in ~5 sec", "Edit"), n.actions.map { it.title.toString() })
 
         tapEdit(n)
         assertEquals("the draft must be filled in", "Yes, 6pm!", field().text.toString())

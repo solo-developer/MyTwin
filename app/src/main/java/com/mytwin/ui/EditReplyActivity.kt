@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import com.mytwin.MyTwinApp
 import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
 import com.mytwin.data.DraftWithName
@@ -73,6 +74,13 @@ class EditReplyActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // A scheduled reply must not go out while it is being changed.
+        val draftId = intent.getLongExtra(MainActivity.EXTRA_DRAFT, -1)
+        (application as MyTwinApp).graph.run { scope.launch { pipeline.unschedule(draftId) } }
+    }
+
     companion object {
         fun intent(context: Context, draftId: Long): Intent =
             Intent(context, EditReplyActivity::class.java).putExtra(MainActivity.EXTRA_DRAFT, draftId)
@@ -89,9 +97,9 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     fun atEnd(text: String) = TextFieldValue(text, TextRange(text.length))
-    var reply by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(atEnd(d.draft.text)) }
+    var reply by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(atEnd(d.draft.reply)) }
     // The version being edited isn't offered again. Follows taps, not typing, so the box doesn't jump.
-    var picked by rememberSaveable { mutableStateOf(d.draft.text) }
+    var picked by rememberSaveable { mutableStateOf(d.draft.reply) }
     var busy by remember { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf("") }
     val open = d.draft.status == DraftStatus.READY
@@ -103,7 +111,7 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
     fun show(text: String) { picked = text; reply = atEnd(text) }
     fun rewrite(how: String) {
         busy = true
-        val old = d.draft.copy(text = reply.text.trim())
+        val old = d.draft.copy(text = reply.text.trim(), finalText = null)
         // Runs in the app's scope so closing the box doesn't waste the request.
         val job = graph.scope.async { graph.pipeline.rewrite(old.id, old.text, how) }
         scope.launch {
@@ -119,10 +127,20 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
         }
     }
 
+    var later by rememberSaveable { mutableStateOf(false) }
+    fun sendLater(at: Long) {
+        busy = true
+        scope.launch {
+            // If it can't be scheduled, a notification offers to copy the reply.
+            graph.pipeline.schedule(d.draft.id, reply.text.trim(), at)
+            onClose()
+        }
+    }
+
     Box(
         Modifier.fillMaxSize()
             // Tapping outside closes the box, unless that would lose what was typed.
-            .pointerInput(d.draft.text) { detectTapGestures { if (reply.text == d.draft.text && request.isBlank()) onClose() } }
+            .pointerInput(d.draft.reply) { detectTapGestures { if (reply.text == d.draft.reply && request.isBlank()) onClose() } }
             .safeDrawingPadding().padding(12.dp),
         Alignment.BottomCenter,
     ) {
@@ -153,6 +171,9 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                     d.draft.error?.let { ErrorText(it) }
                     if (d.draft.missingInfo.isNotEmpty()) Text("Fill in: ${d.draft.missingInfo.joinToString("; ")}")
                     if (gap) Hint("Replace the part in [brackets] to send.")
+                    if (open && d.draft.finalText != null && d.draft.error == null) {
+                        Hint("This reply is no longer scheduled. Send it, or pick a new time.")
+                    }
                     if (sent) Hint("This reply was already sent.")
                     if (d.draft.status == DraftStatus.DISMISSED && !busy) {
                         Hint("This chat has moved on: a newer message arrived, or it was already answered.")
@@ -163,8 +184,10 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                         }
                     }
                 }
+                if (later && open && !gap) LaterChips(d, reply.text.trim(), !busy && reply.text.isNotBlank(), ::sendLater)
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) {
                     TextButton(onClose) { Text("Cancel") }
+                    if (open) TextButton({ later = !later }, enabled = !busy && !gap && reply.text.isNotBlank()) { Text("Later") }
                     Button(enabled = !busy && !sent && !gap && reply.text.isNotBlank(), onClick = {
                         busy = true
                         scope.launch {

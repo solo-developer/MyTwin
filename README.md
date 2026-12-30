@@ -2,7 +2,7 @@
 
 An Android app that drafts replies to your messages in your own tone, matched to how you write to each person.
 
-When someone you have switched on messages you, MyTwin reads the notification, asks the AI provider you chose for a draft, and shows it as a pop-up notification. You send it, edit it or dismiss it. **Nothing is ever sent without your tap.**
+When someone you have switched on messages you, MyTwin reads the notification, asks the AI provider you chose for a draft, and shows it as a pop-up notification. You send it now or later, edit it, or swipe it away. **Nothing is ever sent without your tap**, either now or at a time you pick.
 
 It is built for personal use: you install it yourself, there is no MyTwin server, and you bring your own AI provider.
 
@@ -22,6 +22,7 @@ Group chats are ignored. RCS messages are missing from SMS history, because Andr
 ## What it does
 
 - **Learns your tone per person.** It builds a short style profile from your past replies, which you can read and rewrite. For people with little history it uses a general profile of how you write, which you can see and change in **Setup**. Profiles you haven't edited are rebuilt as you write more.
+- **Avoids sounding like an AI.** It measures how long your messages usually are and how often you use full stops, capitals and emoji, and keeps drafts within that. If someone asks whether an AI is writing, the draft leaves the answer to you.
 - **Learns from your edits.** Drafts you changed before sending are used as examples for later ones.
 - **Doesn't guess facts.** If a reply needs something only you know, the draft has a gap like `[time]`, and you fill it in before sending.
 - **Changes tone in one tap.** Funny, Sarcastic, Emotional, "Emotional, then funny", Warmer, More formal or Shorter, with Undo. It applies to that one draft, and also works in the box over the current app.
@@ -29,8 +30,21 @@ Group chats are ignored. RCS messages are missing from SMS history, because Andr
 - **Uses your notes.** Write down facts about a person in **Contacts**, or about yourself in **Setup**, so drafts have fewer gaps.
 - **Offers choices.** Each draft can come with two alternatives.
 - **Stays quiet when there is nothing to answer.** Reactions, missed calls, and photos or voice notes without text get no draft. This goes by the English wording chat apps use, so other languages are not caught.
+- **Sends later.** One tap on "Send in ~4 min" sends the reply after about the time you usually take to answer that person, or as long as typing it would take. **Later** in the edit box offers other times, up to 24 hours. See [Timed replies](#timed-replies).
 - **Works over the app you are in.** You can send from the notification or edit in a box on top of the current app. If the chat app no longer accepts a reply, one tap copies the text and opens that app.
 - **Links the same person across apps**, so their chats share tone and context.
+
+## Timed replies
+
+A timed reply sends exactly the text you approved, once. MyTwin holds it and asks you instead if:
+
+- a new message comes in first,
+- you opened the chat and MyTwin can't see whether you answered,
+- it is more than 10 minutes late, for example because the phone was off.
+
+It is cancelled if you already answered, or if you switched off the contact or platform.
+
+Replies go out through the chat app's own notification. Seconds or minutes should usually work. After hours, a restart, or opening the chat, the chat app may no longer accept one. MyTwin then tells you and offers to copy the text.
 
 ## Set it up
 
@@ -71,6 +85,7 @@ One provider is active at a time. If it fails, MyTwin shows the error and never 
 
 - Everyone is off by default. Until you switch someone on, MyTwin keeps only their name, not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
 - For people you switch on, new messages, recent conversation, samples of your past replies and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
+- MyTwin also uses Android's exact alarm and start-after-restart permissions, only for timed replies. Android grants both without asking.
 - Messages, drafts and notes stay in the app's private storage and are excluded from Android backups. API keys are also encrypted with the Android Keystore.
 - Messages that look like one-time codes are skipped. The check matches common English wording, so it can miss some.
 - The accessibility service only reads. It never taps, types or scrolls, and it skips password fields and half-typed messages.
@@ -112,7 +127,7 @@ The app is written in Kotlin with Jetpack Compose and Room. The main code is in 
 | `history` | SMS history, WhatsApp and Meta importers, merging of duplicates |
 | `data` | Database, preferences, and the rules for what gets stored |
 | `ai` | Providers, prompts and encrypted key storage |
-| `draft` | From incoming message to draft, notification and send |
+| `draft` | From incoming message to draft, notification and send, now or later |
 | `ui` | Screens |
 
 To support Messenger or Instagram screen reading, turn on **Save masked layouts** in Setup, open a chat, and write a reader for the saved layout to replace `PendingScreenReader`.

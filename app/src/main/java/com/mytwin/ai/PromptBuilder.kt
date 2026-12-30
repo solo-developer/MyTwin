@@ -31,6 +31,9 @@ data class DraftContext(
     /** What the user wrote down about the sender, and about themselves. */
     val contactNotes: String? = null,
     val ownerNotes: String? = null,
+    val habits: WritingHabits? = null,
+    /** A reply the user had approved, held back because a new message came in first. */
+    val unsentReply: String? = null,
     /** Set when the user asks for another version of [previousDraft], e.g. "yes, but after 6". */
     val request: String? = null,
     val previousDraft: String? = null,
@@ -43,6 +46,10 @@ object PromptBuilder {
         Work out what the sender wants, then write the reply the owner would most likely send.
 
         Tone: copy how the owner writes to this person, as shown in the style profile, the past replies and the owner's edits of earlier drafts. Match their length, greetings, punctuation, capitalisation, emoji and spelling. Reply in the language and script the owner uses with this person, including mixed languages and romanised text. The real past replies matter more than the profile when they disagree.
+
+        Sound like a person typing on a phone, not like an AI. Say one thing the way the owner would, and stop. Don't restate their question, answer every point they raised, or explain more than the owner normally does. Leave out stock openers and closers such as "Hope you're doing well", "That sounds great!" or "Let me know if", unless the owner really uses them. Don't add politeness, enthusiasm, lists or long dashes the owner doesn't use. The owner's habits are measured from their real messages: stay within the usual length unless a change request needs more, and follow the same share of full stops, lowercase starts and emoji. Don't add typing mistakes on purpose.
+
+        If the sender asks whether an AI or a bot is writing, that is for the owner to answer: put a gap there. Never deny it.
 
         Facts: use only what is in the conversation, the owner's notes and the owner's change request. Never invent plans, times, places, reasons, feelings about events, or promises. When a good reply needs something only the owner knows, such as whether they are free, put a short gap in square brackets in the draft, like [time], and describe it in missingInfo. If nothing is missing, missingInfo is empty.
 
@@ -91,6 +98,7 @@ object PromptBuilder {
         }
         if (c.contactNotes != null) section("owner_notes_about_the_sender") { appendLine(JsonPrimitive(c.contactNotes)) }
         if (c.ownerNotes != null) section("owner_notes_about_themselves") { appendLine(JsonPrimitive(c.ownerNotes)) }
+        if (c.habits != null) section("owner_habits") { appendLine(c.habits.describe()) }
         if (c.examples.isNotEmpty()) section("past_replies_to_this_person") {
             appendLine(buildJsonArray { c.examples.forEach { addJsonObject { put("they_wrote", it.theirs.cut()); put("owner_replied", it.mine.cut()) } } })
         }
@@ -108,6 +116,10 @@ object PromptBuilder {
             })
         }
         section("messages_to_answer") { appendLine(buildJsonArray { c.incoming.forEach { add(it) } }) }
+        if (c.unsentReply != null) section("reply_the_owner_approved_but_did_not_send") {
+            appendLine(JsonPrimitive(c.unsentReply))
+            appendLine("New messages came in before it went out. Keep what the owner wanted to say where it still fits.")
+        }
         if (c.request != null && c.previousDraft != null) section("change_request_from_the_owner") {
             appendLine("Previous draft: ${JsonPrimitive(c.previousDraft)}")
             appendLine("Request: ${JsonPrimitive(c.request)}")

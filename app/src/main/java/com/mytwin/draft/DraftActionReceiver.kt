@@ -17,6 +17,8 @@ class DraftActionReceiver : BroadcastReceiver() {
             try {
                 when (intent.action) {
                     SEND -> graph.pipeline.sendFromNotification(id)
+                    SCHEDULE -> graph.pipeline.scheduleFromNotification(id, intent.getLongExtra(EXTRA_WAIT, 0))
+                    UNSCHEDULE -> graph.pipeline.unschedule(id)
                     DISMISS -> graph.pipeline.dismiss(id)
                 }
             } finally {
@@ -27,6 +29,10 @@ class DraftActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val SEND = "com.mytwin.SEND_DRAFT"
+        const val SCHEDULE = "com.mytwin.SCHEDULE_DRAFT"
+        const val UNSCHEDULE = "com.mytwin.UNSCHEDULE_DRAFT"
+        /** Counted from the tap, so the button does what its label says. */
+        const val EXTRA_WAIT = "wait"
         const val DISMISS = "com.mytwin.DISMISS_DRAFT"
     }
 }

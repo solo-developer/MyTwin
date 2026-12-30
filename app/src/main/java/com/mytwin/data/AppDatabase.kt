@@ -107,7 +107,7 @@ interface DraftDao {
     @Query(
         "SELECT d.*, c.name AS contactName, c.id AS contactId, i.channel AS channel FROM Draft d " +
             "JOIN Identity i ON i.id = d.identityId JOIN Contact c ON c.id = i.contactId " +
-            "WHERE d.status IN ('READY', 'FAILED') ORDER BY d.createdAt DESC",
+            "WHERE d.status IN ('READY', 'FAILED', 'SCHEDULED') ORDER BY d.createdAt DESC",
     )
     fun watchOpen(): Flow<List<DraftWithName>>
 
@@ -121,8 +121,10 @@ interface DraftDao {
     @Insert suspend fun insert(draft: Draft): Long
     @Update suspend fun update(draft: Draft)
     @Query("SELECT COUNT(*) FROM Draft WHERE chatKey = :chatKey AND incomingAt = :incomingAt") suspend fun countFor(chatKey: String, incomingAt: Long): Int
-    @Query("SELECT id FROM Draft WHERE identityId = :identityId AND status IN ('READY', 'FAILED')") suspend fun openIds(identityId: Long): List<Long>
-    @Query("UPDATE Draft SET status = 'DISMISSED' WHERE id IN (:ids) AND status IN ('READY', 'FAILED')") suspend fun dismiss(ids: List<Long>)
+    @Query("SELECT * FROM Draft WHERE identityId = :identityId AND status IN ('READY', 'FAILED', 'SCHEDULED') ORDER BY createdAt DESC")
+    suspend fun open(identityId: Long): List<Draft>
+    @Query("SELECT * FROM Draft WHERE status = 'SCHEDULED'") suspend fun scheduled(): List<Draft>
+    @Query("UPDATE Draft SET status = 'DISMISSED' WHERE id IN (:ids) AND status IN ('READY', 'FAILED', 'SCHEDULED')") suspend fun dismiss(ids: List<Long>)
 
     /** Drafts the user changed before sending: the best examples of what the AI got wrong. */
     @Query(
@@ -134,9 +136,9 @@ interface DraftDao {
 
 @Database(
     entities = [Contact::class, Identity::class, StoredMessage::class, Draft::class],
-    version = 2,
-    // 2: Contact.notes
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    // 2: Contact.notes. 3: Draft.sendAt and newestAt
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {

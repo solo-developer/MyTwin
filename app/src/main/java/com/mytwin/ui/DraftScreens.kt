@@ -74,8 +74,9 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onSetup: (Int) -> Unit) {
                     val urgent = if (d.draft.urgency == "high") ", urgent" else ""
                     Text("${d.contactName} (${d.channel.label})$urgent", style = MaterialTheme.typography.titleMedium)
                     Hint(d.draft.incoming.last().take(120))
+                    if (d.draft.status == DraftStatus.SCHEDULED) Text("Sending at ${graph.notifier.time(d.draft.sendAt ?: 0)}")
                     if (d.draft.status == DraftStatus.FAILED) ErrorText(d.draft.error ?: "No draft")
-                    else Text(d.draft.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    else Text(d.draft.reply, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -94,7 +95,7 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
     var notice by remember { mutableStateOf<String?>(null) }
     val d = row ?: return
     // A new version from the AI replaces the text; typing does not.
-    var text by rememberSaveable(draftId, d.draft.text) { mutableStateOf(d.draft.text) }
+    var text by rememberSaveable(draftId, d.draft.reply) { mutableStateOf(d.draft.reply) }
 
     var request by rememberSaveable(draftId) { mutableStateOf("") }
 
@@ -108,13 +109,26 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
     // The draft before the last rewrite, with the text the user had then.
     var before by remember(draftId) { mutableStateOf<Draft?>(null) }
     fun rewrite(how: String) {
-        val old = d.draft.copy(text = text)
+        val old = d.draft.copy(text = text, finalText = null)
         work({ graph.pipeline.rewrite(draftId, old.text, how) }) { new ->
             // Setting the text is needed when the AI returns the stored draft after the user typed something else.
             if (new != null) { text = new; request = ""; before = old }
         }
     }
     fun undo(old: Draft) = work({ graph.pipeline.restore(old) }) { if (it) { text = old.text; before = null } }
+
+    fun sendNow(reply: String) {
+        busy = true
+        scope.launch {
+            if (graph.pipeline.send(draftId, reply)) onClose() else {
+                val opened = ReplySender.copyAndOpen(context, d.draft.packageName, reply)
+                notice = "${d.channel.label} no longer accepts a reply from here, so nothing was sent. " +
+                    if (opened) "The text is copied: paste it in the chat." else "The text is copied."
+            }
+            busy = false
+        }
+    }
+    var later by rememberSaveable(draftId) { mutableStateOf(false) }
 
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -128,6 +142,16 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
         when (d.draft.status) {
             DraftStatus.SENT -> { Text("Sent: ${d.draft.finalText}"); return@Column }
             DraftStatus.DISMISSED -> { Text("This draft is no longer needed."); return@Column }
+            DraftStatus.SCHEDULED -> {
+                Card(Modifier.fillMaxWidth()) { Text(d.draft.reply, Modifier.padding(12.dp)) }
+                Text("Sending at ${graph.notifier.time(d.draft.sendAt ?: 0)}")
+                notice?.let { Text(it) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !busy, onClick = { sendNow(d.draft.reply) }) { Text("Send now") }
+                    TextButton({ work({ graph.pipeline.unschedule(draftId) }) {} }, enabled = !busy) { Text("Change or cancel") }
+                }
+                return@Column
+            }
             else -> Unit
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -158,18 +182,15 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
         notice?.let { Text(it) }
         val gap = d.draft.hasGap(text)
         if (gap) Hint("Replace the part in [brackets] to send.")
+        if (later && !gap) LaterChips(d, text, !busy && text.isNotBlank()) { at ->
+            work({ graph.pipeline.schedule(draftId, text, at) }) { ok ->
+                if (ok) onClose() else notice = "${d.channel.label} no longer accepts a reply from here, so it can't be sent later."
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy && text.isNotBlank() && !gap, onClick = {
-                busy = true
-                scope.launch {
-                    if (graph.pipeline.send(draftId, text)) onClose() else {
-                        val opened = ReplySender.copyAndOpen(context, d.draft.packageName, text)
-                        notice = "${d.channel.label} no longer accepts a reply from here, so nothing was sent. " +
-                            if (opened) "The text is copied: paste it in the chat." else "The text is copied."
-                    }
-                    busy = false
-                }
-            }) { Text("Send") }
+            val canSend = !busy && text.isNotBlank() && !gap
+            Button(enabled = canSend, onClick = { sendNow(text) }) { Text("Send") }
+            TextButton({ later = !later }, enabled = canSend) { Text("Later") }
             TextButton({ graph.scope.launch { graph.pipeline.dismiss(draftId) }; onClose() }) { Text("Dismiss") }
         }
     }

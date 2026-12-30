@@ -10,6 +10,7 @@ import com.mytwin.data.AppPrefs
 import com.mytwin.data.MessageRepo
 import com.mytwin.draft.DraftNotifier
 import com.mytwin.draft.DraftPipeline
+import com.mytwin.draft.SendLater
 import com.mytwin.draft.StyleProfiler
 import com.mytwin.history.SmsHistoryReader
 import com.mytwin.screen.ScreenStore
@@ -43,7 +44,9 @@ class AppGraph(
     val repo = MessageRepo(db, sms)
     val profiler = StyleProfiler(db, prefs)
     val notifier = DraftNotifier(context)
-    val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, { prefs.aboutMe.value }, waitMs)
+    private val sendLater = SendLater(context)
+    val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, { prefs.aboutMe.value },
+        sendLater, { it in prefs.channels.value }, waitMs)
 
     suspend fun setContactEnabled(contactId: Long, on: Boolean) {
         db.contacts().setEnabled(contactId, on)
@@ -51,7 +54,7 @@ class AppGraph(
     }
 
     suspend fun deleteContact(contactId: Long) {
-        db.contacts().identitiesOf(contactId).flatMap { db.drafts().openIds(it.id) }.forEach(notifier::cancel)
+        db.contacts().identitiesOf(contactId).flatMap { db.drafts().open(it.id) }.forEach { pipeline.forget(it.id) }
         db.contacts().deleteContact(contactId)
     }
 

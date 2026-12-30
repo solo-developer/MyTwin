@@ -26,12 +26,21 @@ class DraftNotifier(private val context: Context) {
         )
     }
 
-    fun show(draft: Draft, contactName: String, channel: Channel) {
+    fun time(at: Long): String = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(at))
+
+    /** [wait] is the suggested delay for sending later. [heldBecause] says why a timed reply did not go out. */
+    fun show(draft: Draft, contactName: String, channel: Channel, wait: Long, heldBecause: String? = null) {
         // Not a permission check: that permission does not exist before Android 13.
         if (!manager.areNotificationsEnabled()) return
         val failed = draft.status == DraftStatus.FAILED
-        val title = if (failed) "No draft for $contactName" else "Reply to $contactName (${channel.label})"
-        val body = if (failed) draft.error.orEmpty() else draft.text
+        val scheduled = draft.status == DraftStatus.SCHEDULED
+        val title = when {
+            failed -> "No draft for $contactName"
+            scheduled -> "Sending to $contactName at ${time(draft.sendAt ?: 0)}"
+            heldBecause != null -> "Not sent to $contactName yet"
+            else -> "Reply to $contactName (${channel.label})"
+        }
+        val body = if (failed) draft.error.orEmpty() else listOfNotNull(heldBecause, draft.reply).joinToString("\n")
         val channelId = if (failed) PROBLEMS else READY
         val b = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
@@ -39,7 +48,10 @@ class DraftNotifier(private val context: Context) {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(open(draft.id))
-            .setAutoCancel(true)
+            // A scheduled reply keeps its notification until it is sent, so it can always be stopped.
+            .setAutoCancel(!scheduled)
+            .setOngoing(scheduled)
+            .setSilent(scheduled)
             .setOnlyAlertOnce(true)
             // Without its own group, Android bundles waiting drafts and the next one arrives silently.
             .setGroup("draft-${draft.id}")
@@ -47,26 +59,30 @@ class DraftNotifier(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, channelId).setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle("Reply draft ready").build(),
+                    .setContentTitle(if (scheduled) "Reply scheduled" else "Reply draft ready").build(),
             )
-        if (!failed) {
+        fun unlocked(label: String, intent: PendingIntent) =
+            NotificationCompat.Action.Builder(0, label, intent).setAuthenticationRequired(true).build()
+        val dismiss = broadcast(draft.id, DraftActionReceiver.DISMISS)
+        val send = broadcast(draft.id, DraftActionReceiver.SEND)
+        // Android shows three buttons at most.
+        when {
+            failed -> b.addAction(0, "Dismiss", dismiss)
+            scheduled -> b.addAction(unlocked("Send now", send)).addAction(0, "Edit", edit(draft.id))
+                .addAction(0, "Cancel", broadcast(draft.id, DraftActionReceiver.UNSCHEDULE))
             // A draft with gaps must be completed first, so it gets no Send button.
-            if (draft.missingInfo.isEmpty()) {
-                b.addAction(
-                    NotificationCompat.Action.Builder(0, "Send", broadcast(draft.id, DraftActionReceiver.SEND))
-                        .setAuthenticationRequired(true).build(),
-                )
-            }
-            b.addAction(0, if (draft.missingInfo.isEmpty()) "Edit" else "Fill in and send", edit(draft.id))
+            draft.needsInput -> b.addAction(0, "Fill in and send", edit(draft.id)).addAction(0, "Dismiss", dismiss).setDeleteIntent(dismiss)
+            else -> b.addAction(unlocked("Send", send))
+                .addAction(unlocked("Send in ~${ReplyTiming.label(wait)}", broadcast(draft.id, DraftActionReceiver.SCHEDULE, wait)))
+                .addAction(0, "Edit", edit(draft.id)).setDeleteIntent(dismiss)
         }
-        b.addAction(0, "Dismiss", broadcast(draft.id, DraftActionReceiver.DISMISS))
         manager.notify(TAG, draft.id.toInt(), b.build())
     }
 
     /** Shown when Send was tapped but the chat app no longer accepts a reply. One tap copies the draft and opens it. */
     fun showCouldNotSend(draft: Draft, contactName: String, channel: Channel) {
         val openChat = PendingIntent.getActivity(
-            context, draft.id.toInt(), CopyAndOpenActivity.intent(context, draft.packageName, draft.text),
+            context, draft.id.toInt(), CopyAndOpenActivity.intent(context, draft.packageName, draft.reply),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val body = "Tap to copy your reply and open ${channel.label}, then paste it in the chat."
@@ -98,9 +114,10 @@ class DraftNotifier(private val context: Context) {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun broadcast(draftId: Long, action: String) = PendingIntent.getBroadcast(
+    private fun broadcast(draftId: Long, action: String, wait: Long = 0) = PendingIntent.getBroadcast(
         context, draftId.toInt(),
-        Intent(context, DraftActionReceiver::class.java).setAction(action).putExtra(MainActivity.EXTRA_DRAFT, draftId),
+        Intent(context, DraftActionReceiver::class.java).setAction(action)
+            .putExtra(MainActivity.EXTRA_DRAFT, draftId).putExtra(DraftActionReceiver.EXTRA_WAIT, wait),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 

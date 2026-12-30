@@ -15,6 +15,7 @@ import com.mytwin.data.AppDatabase
 import com.mytwin.debug.FakeMessageReceiver
 import com.mytwin.debug.FakeReplyReceiver
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.rules.ExternalResource
 import java.util.concurrent.CopyOnWriteArrayList
@@ -63,7 +64,7 @@ class TestApp(private val waitMs: Long = 300, private val fakeAi: Boolean = true
     }
 
     override fun after() {
-        graph.pipeline.forgetEverything()
+        runBlocking { graph.pipeline.forgetEverything() }
         graph.prefs.clear()
         graph.providers.clear()
         app.testGraph = null

@@ -17,18 +17,29 @@ object CaptureStore {
 
     private val replyActions = java.util.concurrent.ConcurrentHashMap<String, Notification.Action>()
 
+    /** When the user opened a chat in its own app after its last notification, by chat key. */
+    private val opened = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     fun put(chat: IncomingChat, replyAction: Notification.Action?) {
         // Always replace: an action left over from an older notification may be dead.
         if (replyAction != null) replyActions[chat.key] = replyAction else replyActions.remove(chat.key)
+        opened.remove(chat.key)
         _chats.update { old -> (listOf(chat) + old.filterNot { it.key == chat.key }).take(MAX_CHATS) }
     }
 
     fun replyAction(chatKey: String): Notification.Action? = replyActions[chatKey]
 
+    fun newestAt(chatKey: String): Long? = chats.value.firstOrNull { it.key == chatKey }?.messages?.last()?.timestamp
+
+    fun markOpened(chatKey: String) { opened[chatKey] = System.currentTimeMillis() }
+    fun openedAt(chatKey: String): Long? = opened[chatKey]
+    fun forgetOpened(chatKey: String) { opened.remove(chatKey) }
+
     fun setConnected(connected: Boolean) { _listenerConnected.value = connected }
 
     fun clear() {
         replyActions.clear()
+        opened.clear()
         _chats.value = emptyList()
     }
 }
