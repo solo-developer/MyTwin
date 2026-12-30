@@ -273,6 +273,43 @@ class DraftFlowTest {
         assertEquals("yep but after 6", open().single().draft.text)
     }
 
+    @Test fun aToneTakesOneTapAndCanBeUndone() {
+        known("Asha")
+        app.ai.draft = "Sure, at [time]"
+        app.ai.missing = """["what time suits you"]"""
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        awaitDraft("Dinner?")
+        tapEdit(awaitShown())
+        assertEquals("Sure, at [time]", field().text.toString())
+
+        app.ai.draft = "oh sure, my calendar is SO full"
+        app.ai.missing = "[]"
+        button("Sarcastic").performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue(app.waitFor { field().text?.toString() == app.ai.draft })
+        assertTrue(app.ai.draftRequests.last().user.contains("Request: \"Make it sarcastic"))
+        assertTrue(app.waitFor { button("Send").isEnabled })
+        awaitShown { it.body() == app.ai.draft }
+
+        button("Undo").performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue(app.waitFor { field().text?.toString() == "Sure, at [time]" })
+        assertTrue("the gap must be guarded again", app.waitFor { !button("Send").isEnabled })
+        assertEquals("undo needs no AI", 2, app.ai.draftRequests.size)
+        val n = awaitShown { it.body() == "Sure, at [time]" }
+        assertEquals(listOf("Fill in and send", "Dismiss"), n.actions.map { it.title.toString() })
+        assertEquals(0, FakeReplyReceiver.replies.size)
+    }
+
+    @Test fun undoDoesNotReopenASentDraft() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        val d = awaitDraft("Dinner?")
+        runBlocking {
+            assertTrue(app.graph.pipeline.send(d.draft.id, "yep"))
+            assertFalse(app.graph.pipeline.restore(d.draft))
+        }
+        assertTrue(open().isEmpty())
+    }
+
     @Test fun mediaAloneGetsNoDraftAndDoesNotRepeatOne() {
         known("Asha")
         app.post(Channel.WHATSAPP, "Asha", "📷 Photo")

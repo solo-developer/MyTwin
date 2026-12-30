@@ -13,6 +13,11 @@ class DraftReplyTest {
         override suspend fun completeJson(request: AiRequest) = answers[calls++]()
     }
 
+    @Test fun toneKeepsWhatWasTyped() {
+        assertEquals("yes, but after 6\nMake it shorter.", Tone.SHORTER.with(" yes, but after 6 "))
+        assertEquals("Make it shorter.", Tone.SHORTER.with(" "))
+    }
+
     @Test fun retriesMalformedAnswerOnce() {
         val p = Scripted({ "not json" }, { good })
         assertEquals("Yes!", runBlocking { p.draftReply("s", "u") }.draft)

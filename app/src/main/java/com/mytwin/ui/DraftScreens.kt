@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mytwin.capture.CaptureStore
 import com.mytwin.capture.ReplySender
+import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -105,10 +105,16 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
         val job = graph.scope.async { call() }
         scope.launch { then(job.await()); busy = false }
     }
-    fun rewrite(how: String) = work({ graph.pipeline.rewrite(draftId, text, how) }) { new ->
-        // Also needed when the AI returns the stored draft again after the user typed something else.
-        if (new != null) { text = new; request = "" }
+    // The draft before the last rewrite, with the text the user had then.
+    var before by remember(draftId) { mutableStateOf<Draft?>(null) }
+    fun rewrite(how: String) {
+        val old = d.draft.copy(text = text)
+        work({ graph.pipeline.rewrite(draftId, old.text, how) }) { new ->
+            // Setting the text is needed when the AI returns the stored draft after the user typed something else.
+            if (new != null) { text = new; request = ""; before = old }
+        }
     }
+    fun undo(old: Draft) = work({ graph.pipeline.restore(old) }) { if (it) { text = old.text; before = null } }
 
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -139,12 +145,10 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
         if (d.draft.lowConfidence) Hint("Low confidence: there isn't enough history with ${d.contactName} yet to match your tone.")
         if (d.draft.contextStale) Hint("Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies.")
 
-        RequestField(request, { request = it }, !busy) { rewrite(request.trim()) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Shorter" to "shorter", "Warmer" to "warmer", "More formal" to "more formal").forEach { (label, how) ->
-                AssistChip({ rewrite(how) }, { Text(label) }, enabled = !busy)
-            }
+            ToneChips(!busy, before?.let { { undo(it) } }) { rewrite(it.with(request)) }
         }
+        RequestField(request, { request = it }, !busy) { rewrite(request.trim()) }
         if (d.draft.alternatives.isNotEmpty()) {
             Text("Other ways to answer", style = MaterialTheme.typography.titleSmall)
             d.draft.alternatives.forEach { alt ->

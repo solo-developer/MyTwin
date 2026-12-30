@@ -173,6 +173,9 @@ class DraftPipeline(
         return updated.text.takeIf { saveIfOpen(updated, alwaysNotify = false) && updated.error == null }
     }
 
+    /** Undoes a rewrite. [draft] is as it was before, so its gaps are guarded again too. */
+    suspend fun restore(draft: Draft): Boolean = saveIfOpen(draft.copy(error = null), alwaysNotify = false)
+
     /** The AI takes seconds, in which the draft may have been sent, dismissed or replaced by a newer one. */
     private suspend fun saveIfOpen(updated: Draft, alwaysNotify: Boolean): Boolean = changing.withLock {
         val status = db.drafts().get(updated.id)?.status

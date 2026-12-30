@@ -24,9 +24,10 @@ Group chats are ignored. RCS messages are missing from SMS history, because Andr
 - **Learns your tone per person.** It builds a short style profile from your past replies, which you can read and rewrite. For people with little history it uses a general profile of how you write, which you can see and change in **Setup**. Profiles you haven't edited are rebuilt as you write more.
 - **Learns from your edits.** Drafts you changed before sending are used as examples for later ones.
 - **Doesn't guess facts.** If a reply needs something only you know, the draft has a gap like `[time]`, and you fill it in before sending.
+- **Changes tone in one tap.** Funny, Sarcastic, Emotional, "Emotional, then funny", Warmer, More formal or Shorter, with Undo. It applies to that one draft, and also works in the box over the current app.
 - **Takes direction.** Type what you want to say, like "yes, but after 6", and the draft is rewritten that way in your tone. This also works in the box over the current app.
 - **Uses your notes.** Write down facts about a person in **Contacts**, or about yourself in **Setup**, so drafts have fewer gaps.
-- **Offers choices.** Each draft can come with two alternatives, plus Shorter, Warmer and More formal.
+- **Offers choices.** Each draft can come with two alternatives.
 - **Stays quiet when there is nothing to answer.** Reactions, missed calls, and photos or voice notes without text get no draft. This goes by the English wording chat apps use, so other languages are not caught.
 - **Works over the app you are in.** You can send from the notification or edit in a box on top of the current app. If the chat app no longer accepts a reply, one tap copies the text and opens that app.
 - **Links the same person across apps**, so their chats share tone and context.

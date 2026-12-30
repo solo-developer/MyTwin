@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
 import com.mytwin.data.DraftWithName
 import com.mytwin.draft.CopyAndOpenActivity
@@ -96,12 +98,23 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
     val gap = d.draft.hasGap(reply.text)
     val sent = d.draft.status == DraftStatus.SENT
 
-    fun rewrite() {
+    // The draft before the last rewrite, with the text the user had then.
+    var before by remember { mutableStateOf<Draft?>(null) }
+    fun show(text: String) { picked = text; reply = atEnd(text) }
+    fun rewrite(how: String) {
         busy = true
+        val old = d.draft.copy(text = reply.text.trim())
         // Runs in the app's scope so closing the box doesn't waste the request.
-        val job = graph.scope.async { graph.pipeline.rewrite(d.draft.id, reply.text.trim(), request.trim()) }
+        val job = graph.scope.async { graph.pipeline.rewrite(old.id, old.text, how) }
         scope.launch {
-            job.await()?.let { picked = it; reply = atEnd(it); request = "" }
+            job.await()?.let { show(it); request = ""; before = old }
+            busy = false
+        }
+    }
+    fun undo(old: Draft) {
+        busy = true
+        scope.launch {
+            if (graph.pipeline.restore(old)) { show(old.text); before = null }
             busy = false
         }
     }
@@ -129,7 +142,13 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                         enabled = !busy, label = { Text("Your reply") }, maxLines = 5,
                     )
                     LaunchedEffect(Unit) { focus.requestFocus() }
-                    if (open) RequestField(request, { request = it }, !busy, ::rewrite)
+                    if (open) {
+                        // One line that scrolls sideways, to keep the box small.
+                        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                            ToneChips(!busy, before?.let { { undo(it) } }) { rewrite(it.with(request)) }
+                        }
+                        RequestField(request, { request = it }, !busy) { rewrite(request.trim()) }
+                    }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     d.draft.error?.let { ErrorText(it) }
                     if (d.draft.missingInfo.isNotEmpty()) Text("Fill in: ${d.draft.missingInfo.joinToString("; ")}")

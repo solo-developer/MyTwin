@@ -11,6 +11,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.mytwin.AppGraph
 import com.mytwin.MyTwinApp
+import com.mytwin.ai.Tone
 
 private val Light = lightColorScheme(
     primary = Color(0xFF1F5C57), onPrimary = Color.White,
@@ -99,6 +102,16 @@ fun RequestField(value: String, onChange: (String) -> Unit, enabled: Boolean, on
     keyboardActions = KeyboardActions(onGo = { if (value.isNotBlank()) onSubmit() }),
     singleLine = true,
 )
+
+/** One tap rewrites the draft in another tone. Undo shows only after a rewrite. */
+@Composable
+fun ToneChips(enabled: Boolean, onUndo: (() -> Unit)?, onTone: (Tone) -> Unit) {
+    if (onUndo != null) AssistChip(
+        onUndo, { Text("Undo") }, enabled = enabled,
+        colors = AssistChipDefaults.assistChipColors(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer),
+    )
+    Tone.entries.forEach { tone -> AssistChip({ onTone(tone) }, { Text(tone.label) }, enabled = enabled) }
+}
 
 /** A text the user keeps for the AI. The Save button shows only when there is something to save. */
 @Composable
