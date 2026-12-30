@@ -1,0 +1,116 @@
+# MyTwin
+
+An Android app that drafts replies to your messages in your own tone, matched to how you write to each person.
+
+When someone you have switched on messages you, MyTwin reads the notification, asks the AI provider you chose for a draft, and shows it as a pop-up notification. You send it, edit it or dismiss it. **Nothing is ever sent without your tap.**
+
+It is built for personal use: you install it yourself, there is no MyTwin server, and you bring your own AI provider.
+
+## Status
+
+Early version (0.1). It has not been checked on a real phone with real chats yet.
+
+| Channel | Drafts from new messages | Past messages | Reading the open chat |
+|---|---|---|---|
+| SMS | Yes | Read from the phone | Not needed |
+| WhatsApp | Yes | Import a chat export | Built, but not yet checked against the real app |
+| Messenger | Yes | Import a Facebook download | Not built yet |
+| Instagram | Yes | Import an Instagram download | Not built yet |
+
+Group chats are ignored. RCS messages are missing from SMS history, because Android does not keep them in the SMS store.
+
+## What it does
+
+- **Learns your tone per person.** It builds a short style profile from your past replies, which you can read and rewrite. For people with little history it uses a general profile of how you write.
+- **Learns from your edits.** Drafts you changed before sending are used as examples for later ones.
+- **Doesn't guess facts.** If a reply needs something only you know, the draft has a gap like `[time]`, and you fill it in before sending.
+- **Offers choices.** Each draft can come with two alternatives, plus Shorter, Warmer and More formal.
+- **Works over the app you are in.** You can send from the notification or edit in a box on top of the current app. If the chat app no longer accepts a reply, one tap copies the text and opens that app.
+- **Links the same person across apps**, so their chats share tone and context.
+
+## Set it up
+
+You need a phone with Android 12 or later, and an AI provider.
+
+1. Build and install the app (see below).
+2. In **Setup**, turn on the permissions. Only the first is required:
+
+   | Permission | Why |
+   |---|---|
+   | Read message notifications | To see new messages |
+   | Show notifications | To show you drafts |
+   | Read SMS history | To learn your tone from past texts |
+   | Read open chats (accessibility) | To see replies you type in the chat app itself |
+   | Run in the background | Some phones stop apps to save battery |
+
+   If a setting is greyed out, open MyTwin's App info, tap the menu and choose **Allow restricted settings**.
+3. In **AI**, set up a provider, tap **Save and test**, then select it.
+4. In **Contacts**, switch on the people you want drafts for. They appear after they message you or after you import a chat.
+
+### AI providers
+
+| Provider | What you enter |
+|---|---|
+| Claude | API key |
+| OpenAI | API key and model name |
+| Gemini | API key and model name |
+| Custom server | Address and model name of any OpenAI-compatible server, such as Ollama. The key is optional |
+
+One provider is active at a time. If it fails, MyTwin shows the error and never switches to another. Plain `http` addresses are accepted only for your home network.
+
+### Import past chats
+
+- **WhatsApp:** open the chat, tap the menu, then More > Export chat > Without media, and choose MyTwin.
+- **Messenger and Instagram:** request a download of your information with messages only, in JSON format. Then pick the zip file in **Contacts**.
+
+## Privacy
+
+- Everyone is off by default. Until you switch someone on, MyTwin keeps only their name, not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
+- For people you switch on, new messages, recent conversation and samples of your past replies go to the AI provider you chose. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
+- Messages and drafts stay in the app's private storage and are excluded from Android backups. API keys are also encrypted with the Android Keystore.
+- Messages that look like one-time codes are skipped. The check matches common English wording, so it can miss some.
+- The accessibility service only reads. It never taps, types or scrolls, and it skips password fields and half-typed messages.
+- **Setup > Delete all data** removes everything, including API keys.
+
+Other people's messages are in this data too. Consider whether they would be comfortable with it before you switch them on.
+
+## Build
+
+You need JDK 17 or later and the Android SDK (platform 36). Android Studio provides both. If the SDK is not found, set `ANDROID_HOME`.
+
+```sh
+./gradlew :app:assembleDebug          # build the app
+./gradlew :app:installDebug           # install on a phone connected over USB
+./gradlew :app:testDebugUnitTest      # unit tests
+./gradlew :app:connectedDebugAndroidTest   # device tests; use an emulator
+```
+
+On Windows Command Prompt or PowerShell, use `.\gradlew.bat`.
+
+Always name the `:app` module when installing. **Never install `:fakechat` on a real phone:** it is an emulator-only stand-in that uses WhatsApp's package name.
+
+### Try it without real accounts
+
+Debug builds can post an imitation chat notification:
+
+```sh
+adb shell am broadcast -n com.mytwin/.debug.FakeMessageReceiver --es channel WHATSAPP --es sender Asha --es text Hello
+```
+
+## Code layout
+
+The app is written in Kotlin with Jetpack Compose and Room. The main code is in `app/src/main/java/com/mytwin/`:
+
+| Folder | Contents |
+|---|---|
+| `capture` | Reads chat notifications and sends replies through them |
+| `screen` | Reads the open chat through accessibility |
+| `history` | SMS history, WhatsApp and Meta importers, merging of duplicates |
+| `data` | Database, preferences, and the rules for what gets stored |
+| `ai` | Providers, prompts and encrypted key storage |
+| `draft` | From incoming message to draft, notification and send |
+| `ui` | Screens |
+
+To support Messenger or Instagram screen reading, turn on **Save masked layouts** in Setup, open a chat, and write a reader for the saved layout to replace `PendingScreenReader`.
+
+Never commit real chat data. Keep exports in `/private/`, which git ignores.
