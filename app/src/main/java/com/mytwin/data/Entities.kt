@@ -1,0 +1,91 @@
+package com.mytwin.data
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import com.mytwin.capture.Channel
+
+/** A person. Off until the user switches them on: until then no message text is stored or sent. */
+@Entity
+data class Contact(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val enabled: Boolean = false,
+    val styleProfile: String? = null,
+    /** The user edited the profile, so it must not be rebuilt automatically. */
+    val profileEdited: Boolean = false,
+    /** How many of the user's own messages the profile was built from. */
+    val profileMessageCount: Int = 0,
+    val lastSeenAt: Long = 0,
+)
+
+/** One chat with a [Contact] on one platform. A contact can have several. */
+@Entity(
+    indices = [Index("channel", "externalKey", unique = true), Index("contactId"), Index("smsThreadId")],
+    foreignKeys = [ForeignKey(Contact::class, ["id"], ["contactId"], onDelete = ForeignKey.CASCADE)],
+)
+data class Identity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val contactId: Long,
+    val channel: Channel,
+    /** The notification chat key, or an import key until the first notification arrives. */
+    val externalKey: String,
+    val displayName: String,
+    val smsThreadId: Long? = null,
+    /** When we last saw both sides of this chat, not just their messages. */
+    val twoSidedAt: Long? = null,
+)
+
+enum class Source { NOTIFICATION, SMS, IMPORT, SCREEN, SENT }
+
+@Entity(
+    indices = [Index("identityId", "timestamp"), Index("identityId", "externalId", unique = true)],
+    foreignKeys = [ForeignKey(Identity::class, ["id"], ["identityId"], onDelete = ForeignKey.CASCADE)],
+)
+data class StoredMessage(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val identityId: Long,
+    val text: String,
+    val fromMe: Boolean,
+    val timestamp: Long,
+    val source: Source,
+    /** Identifies the same message when it is read again. Null when the source has no stable id. */
+    val externalId: String? = null,
+)
+
+enum class DraftStatus { READY, FAILED, SENT, DISMISSED }
+
+@Entity(
+    indices = [Index("identityId"), Index("chatKey", "incomingAt")],
+    foreignKeys = [ForeignKey(Identity::class, ["id"], ["identityId"], onDelete = ForeignKey.CASCADE)],
+)
+data class Draft(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val identityId: Long,
+    val chatKey: String,
+    val packageName: String,
+    /** The unanswered messages, oldest first. */
+    val incoming: List<String>,
+    val incomingAt: Long,
+    val intent: String = "",
+    val urgency: String = "normal",
+    val text: String = "",
+    val alternatives: List<String> = emptyList(),
+    val missingInfo: List<String> = emptyList(),
+    /** Too little history with this person to match their tone well. */
+    val lowConfidence: Boolean = false,
+    /** The user's own side of the chat has not been seen recently. */
+    val contextStale: Boolean = false,
+    val status: DraftStatus = DraftStatus.READY,
+    val error: String? = null,
+    val finalText: String? = null,
+    val createdAt: Long,
+) {
+    /** Gaps look like [time]. Sending one by accident would be embarrassing. */
+    fun hasGap(reply: String) = missingInfo.isNotEmpty() && GAP.containsMatchIn(reply)
+
+    private companion object {
+        val GAP = Regex("""\[[^\]]+]""")
+    }
+}

@@ -1,0 +1,299 @@
+package com.mytwin
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.os.Bundle
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.mytwin.ai.AiException
+import com.mytwin.ai.ProviderId
+import com.mytwin.capture.CaptureStore
+import com.mytwin.capture.Channel
+import com.mytwin.data.Contact
+import com.mytwin.data.DraftStatus
+import com.mytwin.data.DraftWithName
+import com.mytwin.debug.FakeReplyReceiver
+import com.mytwin.history.ImportedChat
+import com.mytwin.history.ImportedLine
+import com.mytwin.screen.ScreenChat
+import com.mytwin.screen.ScreenMessage
+import com.mytwin.ui.EditReplyActivity
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Message to draft to sent reply, with a stand-in AI. */
+@RunWith(AndroidJUnit4::class)
+class DraftFlowTest {
+    @get:Rule val app = TestApp()
+    private val db get() = app.graph.db
+
+    private fun contacts(): List<Contact> = runBlocking { db.contacts().watchContacts().first() }
+    private fun contact(name: String) = contacts().first { it.name == name }
+    private fun open(): List<DraftWithName> = runBlocking { db.drafts().watchOpen().first() }
+    private fun texts(name: String) = runBlocking { db.messages().newestForContact(contact(name).id, 100).asReversed().map { (if (it.message.fromMe) ">" else "<") + it.message.text } }
+
+    /** Imports a chat with enough of the user's own messages for a personal profile. */
+    private fun known(name: String, channel: Channel = Channel.WHATSAPP, on: Boolean = true) = runBlocking {
+        val lines = (1..6).flatMap { listOf(ImportedLine(name, "question $it", it * 1000L), ImportedLine("Me", "answer $it", it * 1000L + 500)) }
+        app.graph.repo.importChat(ImportedChat(channel, name, listOf(name, "Me"), lines), "Me").also { if (on) app.graph.setContactEnabled(it, true) }
+    }
+    private fun awaitDraft(incoming: String): DraftWithName {
+        assertTrue("no draft for $incoming", app.waitFor { open().any { it.draft.incoming.last() == incoming } })
+        return open().first { it.draft.incoming.last() == incoming }
+    }
+
+    @Test fun switchedOffContactsReachNeitherStorageNorAi() {
+        app.post(Channel.WHATSAPP, "Asha", "private words")
+        assertTrue(app.waitFor { contacts().any { it.name == "Asha" } })
+        Thread.sleep(1000)
+        assertFalse(contact("Asha").enabled)
+        assertTrue(texts("Asha").isEmpty())
+        assertEquals(0, app.ai.requests.size)
+
+        // Switching on picks up the message that is still waiting.
+        runBlocking { app.graph.setContactEnabled(contact("Asha").id, true) }
+        assertTrue(awaitDraft("private words").draft.lowConfidence)
+    }
+
+    @Test fun draftsWithHistoryThenSendsExactlyOnce() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        val d = awaitDraft("Dinner?")
+        assertEquals("Yes, 6pm!", d.draft.text)
+        assertFalse(d.draft.lowConfidence)
+        val prompt = app.ai.draftRequests.single().user
+        assertTrue(prompt.contains("answer 6") && prompt.contains("Short and casual."))
+        assertEquals("nothing may be sent before a tap", 0, FakeReplyReceiver.replies.size)
+
+        runBlocking { List(5) { async(kotlinx.coroutines.Dispatchers.IO) { app.graph.pipeline.send(d.draft.id, "yep 6!") } }.awaitAll() }
+        assertTrue(app.waitFor { FakeReplyReceiver.replies.isNotEmpty() })
+        Thread.sleep(300)
+        assertEquals(listOf<Pair<String?, String?>>("Asha" to "yep 6!"), FakeReplyReceiver.replies.toList())
+        assertTrue(open().isEmpty())
+        assertEquals(">yep 6!", texts("Asha").last())
+
+        // The user's edit is shown to the AI next time.
+        app.post(Channel.WHATSAPP, "Asha", "And dessert?")
+        awaitDraft("And dessert?")
+        assertTrue(app.ai.draftRequests.last().user.contains(""""owner_sent":"yep 6!""""))
+    }
+
+    @Test fun quickMessagesMakeOneDraft() {
+        known("Asha")
+        listOf("hey", "you there?", "dinner?").forEach { app.post(Channel.WHATSAPP, "Asha", it); Thread.sleep(60) }
+        awaitDraft("dinner?")
+        Thread.sleep(600)
+        assertEquals(1, app.ai.draftRequests.size)
+        assertEquals(1, open().size)
+        assertTrue(app.ai.draftRequests.single().user.contains("you there?"))
+    }
+
+    @Test fun providerErrorIsShownAndCanBeRetried() {
+        known("Asha")
+        app.ai.failure = AiException(AiException.Kind.OFFLINE, "Couldn't reach it.")
+        app.post(Channel.WHATSAPP, "Asha", "Hello?")
+        val d = awaitDraft("Hello?")
+        assertEquals(DraftStatus.FAILED, d.draft.status)
+        assertEquals("Couldn't reach it.", d.draft.error)
+
+        app.ai.failure = null
+        runBlocking { app.graph.pipeline.regenerate(d.draft.id, null) }
+        assertEquals(DraftStatus.READY, open().single().draft.status)
+
+        // A failed "shorter" keeps the draft we already had.
+        app.ai.failure = AiException(AiException.Kind.OFFLINE, "Couldn't reach it.")
+        runBlocking { app.graph.pipeline.regenerate(d.draft.id, "shorter") }
+        assertEquals("Yes, 6pm!", open().single().draft.text)
+        assertEquals(DraftStatus.READY, open().single().draft.status)
+    }
+
+    @Test fun noSendButtonWhileDraftHasGaps() {
+        known("Asha")
+        app.ai.draft = "Sure, at [time]"
+        app.ai.missing = """["what time suits you"]"""
+        app.post(Channel.WHATSAPP, "Asha", "When?")
+        awaitDraft("When?")
+        val manager = app.context.getSystemService(NotificationManager::class.java)
+        assertTrue(app.waitFor { manager.activeNotifications.any { it.tag == "draft" } })
+        val actions = manager.activeNotifications.first { it.tag == "draft" }.notification.actions.map { it.title.toString() }
+        assertEquals(listOf("Fill in and send", "Dismiss"), actions)
+    }
+
+    private fun shown(): Notification? = app.context.getSystemService(NotificationManager::class.java)
+        .activeNotifications.firstOrNull { it.tag == "draft" }?.notification
+    private fun awaitShown(check: (Notification) -> Boolean = { true }): Notification {
+        assertTrue("expected notification not shown", app.waitFor { shown()?.let(check) == true })
+        return shown()!!
+    }
+    private fun Notification.title() = extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+    private fun Notification.body() = extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+
+    private fun node(what: String, match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+        fun AccessibilityNodeInfo.search(): AccessibilityNodeInfo? =
+            if (match(this)) this else (0 until childCount).firstNotNullOfOrNull { getChild(it)?.search() }
+        var found: AccessibilityNodeInfo? = null
+        assertTrue("$what not on screen", app.waitFor { found = app.inst.uiAutomation.rootInActiveWindow?.search(); found != null })
+        return found!!
+    }
+    private fun field() = node("text box") { it.isEditable }
+    private fun button(label: String) = node(label) { n -> n.isClickable && (n.text?.toString() == label || (0 until n.childCount).any { n.getChild(it)?.text?.toString() == label }) }
+    private fun type(text: String) {
+        field().performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) })
+        assertTrue(app.waitFor { field().text?.toString() == text })
+    }
+    private fun tapEdit(n: Notification) = app.context.startActivity(
+        EditReplyActivity.intent(app.context, open().single().draft.id).also { assertTrue(n.actions.any { a -> a.actionIntent.isActivity }) },
+    )
+
+    @Test fun draftPopsUpAndCanBeEditedOverAnotherApp() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        awaitDraft("Dinner?")
+        val n = awaitShown()
+        val channel = app.context.getSystemService(NotificationManager::class.java).getNotificationChannel(n.channelId)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertEquals(listOf("Send", "Edit", "Dismiss"), n.actions.map { it.title.toString() })
+
+        tapEdit(n)
+        assertEquals("the draft must be filled in", "Yes, 6pm!", field().text.toString())
+        button("Can't, sorry").performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue(app.waitFor { field().text.toString() == "Can't, sorry" })
+        assertEquals("choosing one must not send it", 0, FakeReplyReceiver.replies.size)
+        type("Yes, 7pm!")
+        button("Send").performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue(app.waitFor { FakeReplyReceiver.replies.toList() == listOf<Pair<String?, String?>>("Asha" to "Yes, 7pm!") })
+        assertTrue(app.waitFor { open().isEmpty() && shown() == null })
+        assertEquals(">Yes, 7pm!", texts("Asha").last())
+    }
+
+    @Test fun gapsCannotBeSentFromTheEditBox() {
+        known("Asha")
+        app.ai.draft = "Sure, at [time]"
+        app.ai.missing = """["what time suits you"]"""
+        app.post(Channel.WHATSAPP, "Asha", "When?")
+        awaitDraft("When?")
+        tapEdit(awaitShown())
+        assertEquals("Sure, at [time]", field().text.toString())
+        assertFalse(button("Send").isEnabled)
+        type("Sure, at 5")
+        assertTrue(app.waitFor { button("Send").isEnabled })
+        button("Send").performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue(app.waitFor { FakeReplyReceiver.replies.toList() == listOf<Pair<String?, String?>>("Asha" to "Sure, at 5") })
+    }
+
+    @Test fun unsendableReplyOffersCopyAndOpenAndKeepsTheDraft() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        awaitDraft("Dinner?")
+        val n = awaitShown()
+        CaptureStore.clear() // As after a restart: the chat app's reply action is gone.
+        n.actions.first().actionIntent.send()
+        val failed = awaitShown { it.title() == "Not sent to Asha" }
+        assertTrue(failed.body().contains("WhatsApp"))
+        assertEquals(0, FakeReplyReceiver.replies.size)
+        assertEquals(DraftStatus.READY, open().single().draft.status)
+    }
+
+    @Test fun notificationNeverShowsAnOlderTextThanItSends() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Dinner?")
+        val d = awaitDraft("Dinner?")
+        awaitShown()
+        app.ai.draft = "6!"
+        runBlocking { app.graph.pipeline.regenerate(d.draft.id, "shorter") }
+        awaitShown { it.body() == "6!" }.actions.first().actionIntent.send()
+        assertTrue(app.waitFor { FakeReplyReceiver.replies.toList() == listOf<Pair<String?, String?>>("Asha" to "6!") })
+    }
+
+    @Test fun replyTypedInTheChatAppIsLearnedAndClosesTheDraft() {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Are you coming on Friday?")
+        awaitDraft("Are you coming on Friday?")
+        app.graph.pipeline.onScreen(ScreenChat(Channel.WHATSAPP, "Asha", false, listOf(
+            ScreenMessage("answer 6", true), ScreenMessage("Are you coming on Friday?", false), ScreenMessage("yes at 7", true),
+        )))
+        assertTrue(app.waitFor { open().isEmpty() })
+        assertEquals(listOf(">answer 6", "<Are you coming on Friday?", ">yes at 7"), texts("Asha").takeLast(3))
+    }
+
+    @Test fun screenReadingIgnoresGroupsStrangersAndSwitchedOff() = runBlocking {
+        known("Off", on = false)
+        val before = texts("Off")
+        val lines = listOf(ScreenMessage("secret", false))
+        assertNull(app.graph.repo.ingestScreen(ScreenChat(Channel.WHATSAPP, "Off", false, lines)))
+        assertNull(app.graph.repo.ingestScreen(ScreenChat(Channel.WHATSAPP, "Stranger", false, lines)))
+        known("Asha")
+        assertNull(app.graph.repo.ingestScreen(ScreenChat(Channel.WHATSAPP, "Asha", true, lines)))
+        assertEquals(before, texts("Off"))
+        assertEquals(2, contacts().size)
+    }
+
+    @Test fun importingAgainAddsOnlyWhatIsNew() = runBlocking {
+        val id = known("Asha")
+        app.graph.repo.ingestScreen(ScreenChat(Channel.WHATSAPP, "Asha", false, listOf(
+            ScreenMessage("question 6", false), ScreenMessage("answer 6", true), ScreenMessage("in both", false), ScreenMessage("only on screen", true),
+        )))
+        val again = ImportedChat(Channel.WHATSAPP, "Asha", listOf("Asha", "Me"), listOf(
+            ImportedLine("Asha", "question 6", 6000), ImportedLine("Me", "answer 6", 6500), ImportedLine("Asha", "in both", 7000),
+        ))
+        assertEquals(id, app.graph.repo.importChat(again, "Me"))
+        val all = texts("Asha")
+        assertEquals(listOf("<question 6", ">answer 6", "<in both", ">only on screen"), all.takeLast(4))
+        assertEquals(14, all.size)
+    }
+
+    @Test fun linkingJoinsHistoryAndSeparatingSplitsIt() = runBlocking {
+        val wa = known("Asha")
+        val fb = known("Asha Rai", Channel.MESSENGER)
+        app.graph.repo.link(wa, fb)
+        assertEquals(listOf("Asha"), contacts().map { it.name })
+        assertEquals(24, texts("Asha").size)
+
+        app.graph.repo.unlink(db.contacts().identitiesOf(wa).first { it.channel == Channel.MESSENGER }.id)
+        assertEquals(12, texts("Asha").size)
+        assertFalse(contact("Asha Rai").enabled)
+    }
+
+    @Test fun deletingRemovesEverything() = runBlocking {
+        known("Asha")
+        app.post(Channel.WHATSAPP, "Asha", "Bye?")
+        awaitDraft("Bye?")
+        app.graph.providers.save(ProviderId.CLAUDE, "sk", "m", "")
+        app.graph.deleteEverything()
+        assertTrue(contacts().isEmpty() && open().isEmpty())
+        db.query("SELECT (SELECT COUNT(*) FROM StoredMessage) + (SELECT COUNT(*) FROM Draft)", null).use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        assertFalse(app.graph.providers.state.value.configs.getValue(ProviderId.CLAUDE).hasKey)
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class ProviderChoiceTest {
+    @get:Rule val app = TestApp(fakeAi = false)
+    private val p get() = app.graph.providers
+
+    @Test fun onlyOneProviderIsEverActive() {
+        assertNull(p.state.value.active)
+        assertThrows(IllegalStateException::class.java) { p.activate(ProviderId.CLAUDE) }
+        p.save(ProviderId.CLAUDE, "a", "", "")
+        p.save(ProviderId.OPENAI, "b", "some-model", "")
+        assertNull("saving must not activate", p.state.value.active)
+        p.activate(ProviderId.CLAUDE)
+        p.activate(ProviderId.OPENAI)
+        assertEquals(ProviderId.OPENAI, p.state.value.active)
+
+        // Losing the active one leaves none, instead of falling back to Claude.
+        p.removeKey(ProviderId.OPENAI)
+        assertNull(p.state.value.active)
+        assertEquals(AiException.Kind.NOT_SET_UP, assertThrows(AiException::class.java) { p.active() }.kind)
+    }
+}

@@ -1,0 +1,69 @@
+package com.mytwin
+
+import android.app.Application
+import android.content.Context
+import com.mytwin.ai.AiProvider
+import com.mytwin.ai.ProviderSettings
+import com.mytwin.capture.CaptureStore
+import com.mytwin.data.AppDatabase
+import com.mytwin.data.AppPrefs
+import com.mytwin.data.MessageRepo
+import com.mytwin.draft.DraftNotifier
+import com.mytwin.draft.DraftPipeline
+import com.mytwin.draft.StyleProfiler
+import com.mytwin.history.SmsHistoryReader
+import com.mytwin.screen.ScreenStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class MyTwinApp : Application() {
+    private val realGraph by lazy { AppGraph(this, AppDatabase.create(this)) }
+
+    /** Tests swap in their own, so they never touch real chats, keys or settings. */
+    @Volatile var testGraph: AppGraph? = null
+
+    val graph: AppGraph get() = testGraph ?: realGraph
+}
+
+/** Everything the app is made of, wired by hand. */
+class AppGraph(
+    private val context: Context,
+    val db: AppDatabase,
+    prefsSuffix: String = "",
+    waitMs: Long = 5_000,
+    provider: (() -> AiProvider)? = null,
+) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val prefs = AppPrefs(context.getSharedPreferences("app$prefsSuffix", Context.MODE_PRIVATE))
+    val providers = ProviderSettings.create(context, "providers$prefsSuffix")
+    val sms = SmsHistoryReader(context)
+    val repo = MessageRepo(db, sms)
+    val profiler = StyleProfiler(db, prefs)
+    val notifier = DraftNotifier(context)
+    val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, waitMs)
+
+    suspend fun setContactEnabled(contactId: Long, on: Boolean) {
+        db.contacts().setEnabled(contactId, on)
+        if (on) pipeline.onContactEnabled(contactId)
+    }
+
+    suspend fun deleteContact(contactId: Long) {
+        db.contacts().identitiesOf(contactId).flatMap { db.drafts().openIds(it.id) }.forEach(notifier::cancel)
+        db.contacts().deleteContact(contactId)
+    }
+
+    /** Deletes every message, contact, draft, setting and API key. */
+    suspend fun deleteEverything() = withContext(Dispatchers.IO) {
+        pipeline.forgetEverything()
+        db.clearAllTables()
+        prefs.clear()
+        providers.clear()
+        CaptureStore.clear()
+        ScreenStore.clear()
+        File(context.filesDir, "layouts").deleteRecursively()
+        Unit
+    }
+}

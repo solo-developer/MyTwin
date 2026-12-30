@@ -1,0 +1,154 @@
+package com.mytwin.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mytwin.capture.CaptureStore
+import com.mytwin.capture.Channel
+import com.mytwin.capture.MessageListenerService
+import com.mytwin.screen.ReadResult
+import com.mytwin.screen.ScreenStore
+import kotlinx.coroutines.launch
+
+@Composable
+private fun PermissionRow(label: String, why: String, on: Boolean, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("$label: ${if (on) "on" else "off"}")
+            Hint(why)
+        }
+        if (!on) TextButton(onOpen) { Text("Turn on") }
+    }
+}
+
+private fun Context.has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+@SuppressLint("BatteryLife") // A sideloaded personal app; without this, drafts stop arriving on some phones.
+@Composable
+fun SetupScreen() {
+    val graph = graph()
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    // Permissions change outside the app, so check again on every return.
+    var checked by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { checked++ }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        checked++
+        // After two refusals Android stops asking, so the button has to lead to the settings page.
+        if (!ok && activity?.shouldShowRequestPermissionRationale(Manifest.permission.READ_SMS) == false) {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+        }
+    }
+    val listener by CaptureStore.listenerConnected.collectAsStateWithLifecycle()
+    val screenOn by ScreenStore.connected.collectAsStateWithLifecycle()
+    val channels by graph.prefs.channels.collectAsStateWithLifecycle()
+    val screenReading by graph.prefs.screenReading.collectAsStateWithLifecycle()
+    var deleting by remember { mutableStateOf(false) }
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Setup", style = MaterialTheme.typography.headlineSmall)
+        Section("Permissions") {
+            val granted = remember(checked) {
+                Triple(
+                    context.getSystemService(NotificationManager::class.java).areNotificationsEnabled(), context.has(Manifest.permission.READ_SMS),
+                    context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
+                )
+            }
+            PermissionRow("Read message notifications", "To see new messages. Required.", listener) {
+                context.startActivity(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                        Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        ComponentName(context, MessageListenerService::class.java).flattenToString(),
+                    ),
+                )
+            }
+            PermissionRow("Show notifications", "To tell you when a draft is ready.", granted.first) {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            }
+            PermissionRow("Read SMS history", "To learn your tone from past texts.", granted.second) {
+                ask.launch(Manifest.permission.READ_SMS)
+            }
+            PermissionRow("Read open chats", "To see replies you type in WhatsApp, Messenger and Instagram.", screenOn) {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            PermissionRow("Run in the background", "Some phones stop apps to save battery.", granted.third) {
+                context.startActivity(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()),
+                )
+            }
+            Hint("If a setting is greyed out, open MyTwin's App info, tap the menu and choose \"Allow restricted settings\".")
+        }
+        Section("Platforms") {
+            Channel.entries.forEach { ch -> SwitchRow(ch.label, ch in channels) { graph.prefs.setChannel(ch, it) } }
+            SwitchRow("Read open chats", screenReading, graph.prefs::setScreenReading)
+        }
+        ScreenCheck()
+        Section("Your data") {
+            Text("Messages, drafts and keys are stored only on this phone and are never backed up.")
+            TextButton({ deleting = true }) { Text("Delete all data", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (deleting) Confirm(
+        "Delete all data?", "This removes every contact, message, draft, style profile, setting and API key from MyTwin. Your chat apps are not affected.",
+        "Delete everything", { deleting = false; graph.scope.launch { graph.deleteEverything() } }, { deleting = false },
+    )
+}
+
+/** Shows whether open chats are read correctly, and saves masked layouts for building new readers. */
+@Composable
+private fun ScreenCheck() {
+    val results by ScreenStore.results.collectAsStateWithLifecycle()
+    val saving by ScreenStore.saveLayouts.collectAsStateWithLifecycle()
+    val saved by ScreenStore.savedLayouts.collectAsStateWithLifecycle()
+    Section("Check chat reading") {
+        Text("Open a one-to-one chat in each app, then come back here.")
+        SwitchRow("Save masked layouts (letters become x, numbers become 9)", saving) { ScreenStore.saveLayouts.value = it }
+        Channel.entries.filter { it != Channel.SMS }.forEach { channel ->
+            val layout = if (channel in saved) " Layout saved." else ""
+            when (val r = results[channel]) {
+                null, ReadResult.NotAChat -> Text("${channel.label}: no chat opened yet.$layout")
+                is ReadResult.Unrecognized -> Text("${channel.label}: not readable. ${r.reason}$layout")
+                is ReadResult.Chat -> {
+                    val kind = if (r.chat.isGroup) ", group (ignored)" else ""
+                    Text("${channel.label}: ${r.chat.contactName}$kind, ${r.chat.messages.size} messages.$layout")
+                    r.chat.messages.takeLast(6).forEach { Hint("${if (it.fromMe) "Me" else "Them"}: ${it.text}") }
+                }
+            }
+        }
+    }
+}

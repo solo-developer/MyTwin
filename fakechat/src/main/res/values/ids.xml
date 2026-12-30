@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="conversation_contact_name" type="id" />
+    <item name="message_text" type="id" />
+    <item name="date" type="id" />
+    <item name="status" type="id" />
+    <item name="entry" type="id" />
+</resources>

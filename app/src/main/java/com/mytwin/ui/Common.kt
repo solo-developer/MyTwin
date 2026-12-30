@@ -1,0 +1,88 @@
+package com.mytwin.ui
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.mytwin.AppGraph
+import com.mytwin.MyTwinApp
+
+private val Light = lightColorScheme(
+    primary = Color(0xFF1F5C57), onPrimary = Color.White,
+    primaryContainer = Color(0xFFCDE8E3), onPrimaryContainer = Color(0xFF06201D),
+    secondaryContainer = Color(0xFFD6E5E2), onSecondaryContainer = Color(0xFF12201E),
+    background = Color(0xFFF7FAF9), surface = Color(0xFFF7FAF9), surfaceContainerHighest = Color(0xFFE6EEEC),
+    surfaceContainer = Color(0xFFECF2F0),
+)
+private val Dark = darkColorScheme(
+    primary = Color(0xFF9FD8CF), onPrimary = Color(0xFF06302C),
+    primaryContainer = Color(0xFF1F4A46), onPrimaryContainer = Color(0xFFCDE8E3),
+    secondaryContainer = Color(0xFF2C3F3C), onSecondaryContainer = Color(0xFFD6E5E2),
+    background = Color(0xFF101514), surface = Color(0xFF101514), surfaceContainerHighest = Color(0xFF222B29),
+    surfaceContainer = Color(0xFF1A2220),
+)
+
+@Composable
+fun MyTwinTheme(content: @Composable () -> Unit) =
+    MaterialTheme(if (isSystemInDarkTheme()) Dark else Light, content = content)
+
+@Composable
+fun graph(): AppGraph = (LocalContext.current.applicationContext as MyTwinApp).graph
+
+@Composable
+fun Section(title: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+fun Hint(text: String) = Text(
+    text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+@Composable
+fun ErrorText(text: String) = Text(text, color = MaterialTheme.colorScheme.error)
+
+@Composable
+fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    // The whole row toggles, and screen readers announce it as one labelled switch.
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp),
+        Arrangement.SpaceBetween, Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp))
+        Switch(on, null)
+    }
+}
+
+@Composable
+fun Confirm(title: String, text: String, action: String, onConfirm: () -> Unit, onCancel: () -> Unit) = AlertDialog(
+    onDismissRequest = onCancel,
+    title = { Text(title) },
+    text = { Text(text) },
+    confirmButton = { TextButton(onConfirm) { Text(action) } },
+    dismissButton = { TextButton(onCancel) { Text("Cancel") } },
+)

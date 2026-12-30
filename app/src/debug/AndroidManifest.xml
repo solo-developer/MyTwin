@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Only adb holds DUMP, so other apps can't post imitation messages. -->
+        <receiver
+            android:name=".debug.FakeMessageReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+        <receiver
+            android:name=".debug.FakeReplyReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
