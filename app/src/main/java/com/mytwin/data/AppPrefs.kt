@@ -31,6 +31,15 @@ class AppPrefs(private val prefs: SharedPreferences) {
     /** Facts the user wrote down about themselves, for the AI to use in every draft. */
     val aboutMe: StateFlow<String?> = _aboutMe.asStateFlow()
 
+    private val _privacyRead = MutableStateFlow(prefs.getBoolean(PRIVACY_READ, false))
+    /** Whether the user has been told where their messages go. Asked before anything else in the app. */
+    val privacyRead: StateFlow<Boolean> = _privacyRead.asStateFlow()
+
+    fun setPrivacyRead() {
+        prefs.edit { putBoolean(PRIVACY_READ, true) }
+        _privacyRead.value = true
+    }
+
     fun setChannel(channel: Channel, on: Boolean) {
         prefs.edit { putBoolean(CHANNEL + channel.name, on) }
         _channels.value = readChannels()
@@ -61,6 +70,7 @@ class AppPrefs(private val prefs: SharedPreferences) {
         _screenReading.value = true
         _generalProfile.value = readGeneralProfile()
         _aboutMe.value = null
+        _privacyRead.value = false
     }
 
     private fun readGeneralProfile() = GeneralProfile(
@@ -76,5 +86,6 @@ class AppPrefs(private val prefs: SharedPreferences) {
         const val GENERAL_EDITED = "generalProfile.edited"
         const val GENERAL_COUNT = "generalProfile.messageCount"
         const val ABOUT_ME = "aboutMe"
+        const val PRIVACY_READ = "privacyRead"
     }
 }

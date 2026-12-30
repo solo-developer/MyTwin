@@ -43,7 +43,7 @@ fun AiScreen() {
     var confirm by remember { mutableStateOf<ProviderId?>(null) }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("AI provider", "One provider is active at a time. If it fails, MyTwin shows the error and never switches to another by itself.")
+        ScreenTitle("AI provider", "Your phone contacts the provider directly. Nothing goes through us. One provider is active at a time. If it fails, MyTwin shows the error and never switches to another by itself.")
         ProviderId.entries.forEach { id ->
             val config = state.configs.getValue(id)
             val active = state.active == id
@@ -72,7 +72,7 @@ fun AiScreen() {
     confirm?.let { id ->
         Confirm(
             "Use ${id.label}?",
-            "For contacts you switched on, new messages, recent conversation, samples of your past replies and your notes will be sent to ${id.company}." +
+            "For contacts you switched on, their name, new messages, recent conversation, samples of your past replies and your notes will be sent to ${id.company}." +
                 (state.active?.let { " ${it.label} will no longer be used." } ?: ""),
             "Use ${id.label}", { graph.providers.activate(id); confirm = null }, { confirm = null },
         )

@@ -4,5 +4,5 @@
     <string name="import_label">Import into MyTwin</string>
     <string name="listener_label">MyTwin message reader</string>
     <string name="screen_label">MyTwin chat reader</string>
-    <string name="screen_description">Reads the chat you have open in WhatsApp, Messenger or Instagram, so drafts take your own replies into account. It never taps, types or scrolls.</string>
+    <string name="screen_description">Reads the chat you have open in WhatsApp, Messenger or Instagram, so drafts take your own replies into account. It never taps, types or scrolls. MyTwin has no server: what it reads is stored on your phone, and only the AI provider you choose receives it.</string>
 </resources>

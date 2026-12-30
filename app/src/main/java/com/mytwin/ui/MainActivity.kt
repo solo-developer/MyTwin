@@ -25,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mytwin.capture.MessageListenerService
 
 class MainActivity : ComponentActivity() {
@@ -40,8 +41,18 @@ class MainActivity : ComponentActivity() {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 var draftId by rememberSaveable { mutableStateOf<Long?>(null) }
                 var contactId by rememberSaveable { mutableStateOf<Long?>(null) }
-                requestedDraft?.let { draftId = it; contactId = null; tab = 0; requestedDraft = null }
-                BackHandler(draftId != null || contactId != null) { if (draftId != null) draftId = null else contactId = null }
+                var privacy by rememberSaveable { mutableStateOf(false) }
+                requestedDraft?.let { draftId = it; contactId = null; privacy = false; tab = 0; requestedDraft = null }
+                BackHandler(draftId != null || contactId != null || privacy) {
+                    if (draftId != null) draftId = null else if (contactId != null) contactId = null else privacy = false
+                }
+
+                val prefs = graph().prefs
+                val privacyRead by prefs.privacyRead.collectAsStateWithLifecycle()
+                if (!privacyRead) {
+                    Scaffold { insets -> Box(Modifier.padding(insets)) { PrivacyScreen(onContinue = { privacy = false; tab = 0; prefs.setPrivacyRead() }) } }
+                    return@MyTwinTheme
+                }
 
                 Scaffold(
                     bottomBar = {
@@ -49,7 +60,7 @@ class MainActivity : ComponentActivity() {
                             TABS.forEachIndexed { i, (label, icon) ->
                                 NavigationBarItem(
                                     selected = tab == i,
-                                    onClick = { tab = i; draftId = null; contactId = null },
+                                    onClick = { tab = i; draftId = null; contactId = null; privacy = false },
                                     icon = { Icon(icon, null) },
                                     label = { Text(label) },
                                 )
@@ -64,10 +75,11 @@ class MainActivity : ComponentActivity() {
                         when {
                             draft != null -> DraftEditor(draft) { draftId = null }
                             contact != null -> ContactScreen(contact) { contactId = null }
+                            privacy -> PrivacyScreen(onBack = { privacy = false })
                             tab == 0 -> DraftsScreen(onOpen = { draftId = it }, onSetup = { tab = it })
                             tab == 1 -> ContactsScreen { contactId = it }
                             tab == 2 -> AiScreen()
-                            else -> SetupScreen()
+                            else -> SetupScreen(onPrivacy = { privacy = true })
                         }
                     }
                 }

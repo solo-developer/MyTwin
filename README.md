@@ -87,13 +87,17 @@ DeepSeek's privacy policy says it stores data in China and may use it to train i
 
 ## Privacy
 
-- Everyone is off by default. Until you switch someone on, MyTwin keeps only their name, not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
-- For people you switch on, new messages, recent conversation, samples of your past replies and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
+**There is no MyTwin server, so its makers can't see your messages, contacts, drafts or API keys.** There is no account, and no ads, analytics or crash reporting. The app connects only to the AI provider you set up, directly from your phone and with your own API key. That provider does receive messages, as described below.
+
+The app says this on its first launch, and again under **Setup > Where your messages go**. If you change what is stored or sent, update `PrivacyScreen.kt` and this section too.
+
+- Everyone is off by default. Until you switch someone on, MyTwin keeps their name, the app they used and when they wrote, but not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
+- For people you switch on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
 - MyTwin also uses Android's exact alarm and start-after-restart permissions, only for timed replies. Android grants both without asking.
 - Messages, drafts and notes stay in the app's private storage and are excluded from Android backups. API keys are also encrypted with the Android Keystore.
 - Messages that look like one-time codes are skipped. The check matches common English wording, so it can miss some.
 - The accessibility service only reads. It never taps, types or scrolls, and it skips password fields and half-typed messages.
-- **Setup > Delete all data** removes everything, including API keys.
+- **Setup > Delete all data** removes everything on the phone, including API keys. It cannot remove what your AI provider already received.
 
 Other people's messages are in this data too. Consider whether they would be comfortable with it before you switch them on.
 

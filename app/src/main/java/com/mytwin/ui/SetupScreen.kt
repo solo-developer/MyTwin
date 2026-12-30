@@ -70,7 +70,7 @@ private fun Context.has(permission: String) = checkSelfPermission(permission) ==
 
 @SuppressLint("BatteryLife") // A sideloaded personal app; without this, drafts stop arriving on some phones.
 @Composable
-fun SetupScreen() {
+fun SetupScreen(onPrivacy: () -> Unit) {
     val graph = graph()
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -132,7 +132,8 @@ fun SetupScreen() {
         }
         ScreenCheck()
         Section("Your data") {
-            Text("Messages, drafts and keys are stored only on this phone and are never backed up.")
+            Text("MyTwin has no server, so we can't see your messages. They are stored on this phone, and only the AI provider you choose receives them, to write drafts.")
+            TextButton(onPrivacy) { Text("Where your messages go") }
             TextButton({ deleting = true }) { Text("Delete all data", color = MaterialTheme.colorScheme.error) }
         }
     }
