@@ -4,14 +4,12 @@
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- To send a reply at the time the user picked, also after a restart. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
 
     <queries>
-        <!-- Lets us open Teams and Viber when an inline reply is no longer possible. -->
-        <package android:name="com.microsoft.teams" />
+        <!-- Lets us open Viber when an inline reply is no longer possible. -->
         <package android:name="com.viber.voip" />
         <intent>
             <action android:name="android.intent.action.SENDTO" />

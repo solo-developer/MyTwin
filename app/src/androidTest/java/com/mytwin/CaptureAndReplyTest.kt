@@ -53,7 +53,7 @@ class CaptureAndReplyTest {
         assertTrue(CaptureStore.chats.value.none { it.contactName == "Asha" })
     }
 
-    @Test fun teamsAndViberAreOffUntilSwitchedOnAndNeverInThePlayEdition() {
+    @Test fun teamsAndViberAreOffUntilSwitchedOnAndViberIsNeverInThePlayEdition() {
         val careful = listOf(Channel.TEAMS, Channel.VIBER)
         careful.forEach {
             assertFalse(it in app.graph.prefs.channels.value)
@@ -62,10 +62,9 @@ class CaptureAndReplyTest {
         app.post(Channel.MESSENGER, "Marker", "done")
         assertTrue(app.waitFor { CaptureStore.chats.value.any { it.contactName == "Marker" } })
         assertTrue(CaptureStore.chats.value.none { it.contactName == "Asha" })
-        careful.forEach {
-            app.graph.prefs.setChannel(it, true)
-            assertEquals("$it", Edition.readsOpenChats, it in app.graph.prefs.channels.value)
-        }
+        careful.forEach { app.graph.prefs.setChannel(it, true) }
+        assertTrue(Channel.TEAMS in app.graph.prefs.channels.value)
+        assertEquals(Edition.readsOpenChats, Channel.VIBER in app.graph.prefs.channels.value)
     }
 
     @Test fun readsNothingWithoutConsentWhereItIsNeeded() {
@@ -84,7 +83,7 @@ class CaptureAndReplyTest {
         val info = app.context.packageManager.getPackageInfo(
             app.context.packageName, PackageManager.GET_PERMISSIONS or PackageManager.GET_SERVICES,
         )
-        val restricted = setOf("READ_SMS", "USE_EXACT_ALARM", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS").map { "android.permission.$it" }
+        val restricted = setOf("READ_SMS", "USE_EXACT_ALARM").map { "android.permission.$it" }
         val used = info.requestedPermissions.orEmpty().filter { it in restricted }
         val readsScreens = info.services.orEmpty().any { it.permission == "android.permission.BIND_ACCESSIBILITY_SERVICE" }
         assertEquals(if (Edition.readsOpenChats) restricted.toSet() else emptySet<String>(), used.toSet())

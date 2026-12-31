@@ -6,7 +6,7 @@ When someone you have switched on messages you, MyTwin reads the notification, a
 
 There is no MyTwin server, and you bring your own AI provider.
 
-There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out what Google restricts: SMS and reading open chats. It also leaves out Teams and Viber for now. See [Publishing the Play edition](docs/play-release.md).
+There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out SMS, reading open chats, Viber, and away notes that send by themselves. See [Publishing the Play edition](docs/play-release.md).
 
 ## Status
 

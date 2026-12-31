@@ -124,8 +124,7 @@ class BackupTest {
     }
 
     @Test fun teamsAndViberComeBackAsTheyWereAndAnOlderBackupLeavesThemOff() {
-        val careful = setOf(Channel.TEAMS, Channel.VIBER)
-        assumeTrue(Edition.channels.containsAll(careful))
+        val careful = Edition.channels.filter { it.needsCare }.toSet()
         careful.forEach { prefs.setChannel(it, true) }
         val on = create()
         careful.forEach { prefs.setChannel(it, false) }

@@ -13,7 +13,7 @@ MyTwin is an Android app by [DEVELOPER NAME]. It drafts replies to your chat mes
 
 ## What MyTwin reads
 
-After you agree and turn on notification access, MyTwin reads message notifications from WhatsApp, Messenger and Instagram, also while the app is closed. Android's permission covers notifications from every app. MyTwin ignores the others, and group chats.
+After you agree and turn on notification access, MyTwin reads message notifications from WhatsApp, Messenger and Instagram, and from Microsoft Teams if you switch it on under **Platforms** in **Setup**, also while the app is closed. Android's permission covers notifications from every app. MyTwin ignores the others, and group chats.
 
 Until you switch a person on, MyTwin keeps their name, the app they used and when they wrote, but not their new messages. Chats you import from a file are stored on your phone either way.
 

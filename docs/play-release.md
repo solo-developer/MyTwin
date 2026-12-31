@@ -6,10 +6,26 @@ MyTwin is built in two editions from the same code:
 |---|---|---|
 | For | Your own phone | Google Play |
 | App ID | `com.mytwin` | `com.mytwin.app` |
+| WhatsApp, Messenger, Instagram, Teams | Yes | Yes |
+| Ask to run in the background with one tap | Yes | Yes |
 | SMS, reading open chats | Yes | Not in the app at all |
+| Viber | Yes | No |
+| Away notes that send by themselves | Yes | No, draft only |
 | Asks for agreement before reading anything | No | Yes |
 | Report a draft | No | Yes |
 | Signed with | This computer's debug key | Your upload key |
+
+## Why some features stay out
+
+Checked against Google's policy pages on 1 January 2027.
+
+| Left out | Why |
+|---|---|
+| SMS | An app that isn't the default SMS app may read SMS only for [listed uses](https://support.google.com/googleplay/android-developer/answer/10208820). Drafting replies isn't one, and "personality profiling" is listed as not allowed. Reading SMS through notifications instead is a risk too: Google [forbids other ways](https://support.google.com/googleplay/android-developer/answer/16558241) of getting SMS data. |
+| Away notes that send by themselves | Apps may not send messages without [letting the user confirm the text and who gets it](https://support.google.com/googleplay/android-developer/answer/9899034). WhatsApp's terms also forbid automatic messages. |
+| Viber | Google refuses apps that use a service [against its terms](https://support.google.com/googleplay/android-developer/answer/16559646), and Viber's [Fair Usage Policy](https://www.viber.com/en/terms/fair-usage-policy/) restricts AI and automated tools. |
+| Exact alarms without asking | `USE_EXACT_ALARM` is meant for alarm clocks and calendars. The Play edition asks the user in Setup instead, so timed replies still work. |
+| Reading open chats | Not clearly forbidden and not clearly allowed. It needs [its own agreement screen and a declaration](https://support.google.com/googleplay/android-developer/answer/10964491) in Play Console, and Google can refuse it. |
 
 The differences are in `app/src/personal/` and `app/src/play/`, mainly in each `Edition.kt`. Everything else is shared.
 
@@ -59,8 +75,9 @@ Upload `app/build/outputs/bundle/playRelease/app-play-release.aab`. The build st
 - **Testing:** personal developer accounts created after 13 November 2023 need a closed test with at least 12 testers for 14 days in a row.
 - **App access:** reviewers need a working AI key, and steps to get a draft: agree, turn on notification access, choose the provider, switch on a contact. Use a key with a low spending limit and remove it after review.
 - **Data safety:** declare messages and names as collected. They leave the phone for the AI provider, even though they never reach you. Also declare reports. Don't claim that everything is encrypted in transit: custom servers on a home network can use plain http.
+- **Running in the background:** if Google asks, say that MyTwin depends on notifications from other messaging apps, so it can't use push messages of its own. Google's [list of accepted uses](https://developer.android.com/training/monitoring-device-state/doze-standby) includes that case.
 - **AI-generated content:** say that the app writes text with AI and has a report button.
-- **Listing:** say that MyTwin is not connected to WhatsApp or Meta, and don't use their logos.
+- **Listing:** say that MyTwin is not connected to WhatsApp, Meta or Microsoft, and don't use their logos.
 
 ## Known risks
 

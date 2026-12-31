@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- To set the alarms of timed replies again. Each edition adds its own alarm permission. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Without this, drafts stop arriving on some phones. Google Play accepts it for apps that depend on another
+         messaging service and so can't be woken by a push message of their own. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Lets us open the chat app when an inline reply is no longer possible. -->
     <queries>
@@ -12,6 +15,7 @@
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.facebook.orca" />
         <package android:name="com.instagram.android" />
+        <package android:name="com.microsoft.teams" />
     </queries>
 
     <application

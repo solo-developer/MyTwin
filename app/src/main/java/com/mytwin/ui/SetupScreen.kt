@@ -1,6 +1,7 @@
 package com.mytwin.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -70,6 +71,7 @@ private fun PermissionRow(icon: ImageVector, label: String, why: String, on: Boo
 
 private fun Context.has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
+@SuppressLint("BatteryLife") // See the permission in the manifest.
 @Composable
 fun SetupScreen(onPrivacy: () -> Unit) {
     val graph = graph()
@@ -123,8 +125,8 @@ fun SetupScreen(onPrivacy: () -> Unit) {
             if (Edition.asksForExactTiming) PermissionRow(TwinIcons.Clock, "Send timed replies on time", "Otherwise they can go out some minutes late when the phone is asleep.", exact) {
                 context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()))
             }
-            PermissionRow(TwinIcons.Battery, "Run in the background", Edition.BATTERY_WHY, granted.third) {
-                context.startActivity(Edition.batterySettings(context))
+            PermissionRow(TwinIcons.Battery, "Run in the background", "Some phones stop apps to save battery.", granted.third) {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()))
             }
             Hint("If a setting is greyed out, open MyTwin's App info, tap the menu and choose \"Allow restricted settings\".")
         }

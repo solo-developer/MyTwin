@@ -1,8 +1,6 @@
 package com.mytwin
 
 import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import com.mytwin.capture.Channel
 import com.mytwin.history.SmsHistory
 
@@ -11,8 +9,12 @@ import com.mytwin.history.SmsHistory
  * Google Play checks what an app contains. See docs/play-release.md before adding anything here.
  */
 object Edition {
-    /** Teams and Viber need a check on a real phone first, and then a place in the consent screen and privacy policy. Viber's rules also restrict AI tools. */
-    val channels: Set<Channel> = Channel.entries.toSet() - setOf(Channel.SMS, Channel.TEAMS, Channel.VIBER)
+    /**
+     * No SMS: Google Play allows it only for a few uses, and drafting replies isn't one. No Viber: its rules restrict
+     * AI tools, and Google Play refuses apps that use a service against its terms.
+     * The consent screen and privacy policy must name every app listed here.
+     */
+    val channels: Set<Channel> = Channel.entries.toSet() - setOf(Channel.SMS, Channel.VIBER)
 
     /** Whether the accessibility service is part of this edition. */
     val readsOpenChats = false
@@ -23,15 +25,9 @@ object Edition {
     /** Whether the user can allow exact alarms. */
     val asksForExactTiming = true
 
-    /** Whether an away note may send replies without a tap. Chat apps forbid it, and Google Play could object. */
+    /** Whether an away note may send replies without a tap. Google Play wants the user to confirm what is sent, and WhatsApp forbids it. */
     const val canAutoSend = false
-
-    const val BATTERY_WHY = "Some phones stop apps to save battery. Find MyTwin in the list and allow it."
 
     @Suppress("UNUSED_PARAMETER") // The personal edition needs it.
     fun smsHistory(context: Context): SmsHistory? = null
-
-    /** The system's list. Asking directly needs a permission that Google Play restricts. */
-    @Suppress("UNUSED_PARAMETER")
-    fun batterySettings(context: Context) = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
 }

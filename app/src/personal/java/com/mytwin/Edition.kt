@@ -1,10 +1,6 @@
 package com.mytwin
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
-import android.provider.Settings
-import androidx.core.net.toUri
 import com.mytwin.capture.Channel
 import com.mytwin.history.SmsHistory
 import com.mytwin.history.SmsHistoryReader
@@ -25,11 +21,5 @@ object Edition {
     /** Whether an away note may send replies without a tap. */
     const val canAutoSend = true
 
-    const val BATTERY_WHY = "Some phones stop apps to save battery."
-
     fun smsHistory(context: Context): SmsHistory? = SmsHistoryReader(context)
-
-    @SuppressLint("BatteryLife") // Without this, drafts stop arriving on some phones.
-    fun batterySettings(context: Context) =
-        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
 }
