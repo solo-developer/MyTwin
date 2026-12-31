@@ -261,7 +261,7 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
                     if (d.draft.missingInfo.isNotEmpty()) Note("Fill in: ${d.draft.missingInfo.joinToString("; ")}", NoteKind.NEEDS_YOU)
                     if (d.draft.lowConfidence) Hint("Low confidence: there isn't enough history with ${d.contactName} yet to match your tone.")
                     if (d.draft.contextStale) Hint(
-                        if (d.channel.isWork) "Context may be incomplete: MyTwin can't see replies you wrote in ${d.channel.label} itself."
+                        if (d.channel.needsCare) "Context may be incomplete: MyTwin can't see replies you wrote in ${d.channel.label} itself."
                         else if (Edition.readsOpenChats) "Context may be incomplete. Open this chat in ${d.channel.label} so MyTwin can see your recent replies."
                         else "Context may be incomplete: MyTwin can't see replies you wrote in ${d.channel.label} itself. Importing the chat again adds them.",
                     )

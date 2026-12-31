@@ -133,6 +133,7 @@ fun SetupScreen(onPrivacy: () -> Unit) {
         Section("Platforms") {
             Edition.channels.forEach { ch -> SwitchRow(ch.label, ch in channels) { graph.prefs.setChannel(ch, it) } }
             if (Channel.TEAMS in Edition.channels) Hint("Teams is off until you switch it on. Messages from people you switch on go to your AI provider, so check that your work or school allows it.")
+            if (Channel.VIBER in Edition.channels) Hint("Viber is off until you switch it on. Its rules restrict AI and automated tools, so your account could be restricted. MyTwin never answers there without your tap.")
             if (Edition.readsOpenChats) SwitchRow("Read open chats", screenReading, graph.prefs::setScreenReading)
         }
         if (Edition.readsOpenChats) ScreenCheck()

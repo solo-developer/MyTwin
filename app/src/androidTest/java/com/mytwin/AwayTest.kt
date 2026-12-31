@@ -85,13 +85,17 @@ class AwayTest {
         assertTrue(sent.isEmpty())
     }
 
-    @Test fun teamsNeverGetsAnAutomaticReply() {
+    @Test fun teamsNeverGetsAnAutomaticReply() = neverAnswersByItself(Channel.TEAMS)
+
+    @Test fun viberNeverGetsAnAutomaticReply() = neverAnswersByItself(Channel.VIBER)
+
+    private fun neverAnswersByItself(channel: Channel) {
         automatic()
-        prefs.setChannel(Channel.TEAMS, true)
+        prefs.setChannel(channel, true)
         prefs.setAboutMe("I work until 6")
         val lines = (1..6).flatMap { listOf(ImportedLine("Ben", "question $it", it * 1000L), ImportedLine("Me", "answer $it", it * 1000L + 500)) }
-        runBlocking { app.graph.setContactEnabled(app.graph.repo.importChat(ImportedChat(Channel.TEAMS, "Ben", listOf("Ben", "Me"), lines), "Me"), true) }
-        listOf(AwayMode.SEND_TEXT, AwayMode.SEND_AI).forEach { away(it); app.post(Channel.TEAMS, "Ben", "Hi $it"); awaitOpen("Hi $it") }
+        runBlocking { app.graph.setContactEnabled(app.graph.repo.importChat(ImportedChat(channel, "Ben", listOf("Ben", "Me"), lines), "Me"), true) }
+        listOf(AwayMode.SEND_TEXT, AwayMode.SEND_AI).forEach { away(it); app.post(channel, "Ben", "Hi $it"); awaitOpen("Hi $it") }
         settle()
         assertTrue("sent $sent", sent.isEmpty())
         val prompt = app.ai.draftRequests.last().user

@@ -80,6 +80,7 @@ class NotificationParserTest {
 
     @Test fun mapsPackagesToChannels() {
         assertEquals(Channel.WHATSAPP, Channel.forPackage("com.whatsapp.w4b", null))
+        assertEquals(Channel.VIBER, Channel.forPackage("com.viber.voip", null))
         assertEquals(Channel.SMS, Channel.forPackage("com.any.sms", "com.any.sms"))
         assertNull(Channel.forPackage("com.bank.app", "com.any.sms"))
     }

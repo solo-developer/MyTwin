@@ -240,7 +240,7 @@ fun AwayScreen(noteId: Long, onClose: () -> Unit) {
                         placeholder = { Text("In college till 4, will reply after!") },
                         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences), shape = MaterialTheme.shapes.medium)
                     Note("These go out without your tap. WhatsApp's terms forbid automatic messages, so your account could be restricted. SMS may cost money.", NoteKind.PROBLEM)
-                    if (Channel.TEAMS in Edition.channels) Hint("Teams is left out: messages there only get a draft, which waits for your tap.")
+                    if (Channel.TEAMS in Edition.channels) Hint("Teams and Viber are left out: messages there only get a draft, which waits for your tap.")
                 }
             }
             if (saved.id != 0L) TextButton({ deleting = true }) { Text("Delete note", color = MaterialTheme.colorScheme.error) }

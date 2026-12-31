@@ -85,7 +85,7 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
         Topic(TwinIcons.People, "You choose who") {
             Point("Everyone is off at first. While someone is off, MyTwin keeps their name, the app they used and when they wrote, but not their new messages.")
             Point("Chats you import are stored on this phone, but not sent until you switch that person on.")
-            if (Channel.SMS in Edition.channels) Point("Only your SMS app, WhatsApp, Messenger, Instagram and, if you switch it on, Teams are read, although Android's notification permission covers every app. Group chats are ignored.")
+            if (Channel.SMS in Edition.channels) Point("Only your SMS app, WhatsApp, Messenger, Instagram and, if you switch them on, Teams and Viber are read, although Android's notification permission covers every app. Group chats are ignored.")
             else Point("Only WhatsApp, Messenger and Instagram are read, although Android's notification permission covers every app. Group chats are ignored.")
             if (Edition.readsOpenChats) Point("Password fields are never read. Messages with one-time codes are skipped, but an unusual one can be missed.")
             else Point("Messages with one-time codes are skipped, but an unusual one can be missed.")

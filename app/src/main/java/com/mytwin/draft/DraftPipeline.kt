@@ -135,7 +135,7 @@ class DraftPipeline(
     private suspend fun createDraft(identity: Identity, chat: IncomingChat, incoming: List<String>, incomingAt: Long) {
         if (!isActive()) return
         // Messages from before the note was switched on were not written to someone who is away.
-        val now = away()?.takeIf { !identity.channel.isWork && incomingAt >= it.since && it.note.activeMode != AwayMode.DRAFT }
+        val now = away()?.takeIf { !identity.channel.needsCare && incomingAt >= it.since && it.note.activeMode != AwayMode.DRAFT }
         val approved = db.drafts().open(identity.id).firstNotNullOfOrNull { it.finalText }
         /** Set when the AI's reply may go out by itself. */
         val unseen = now?.takeIf { it.note.activeMode == AwayMode.SEND_AI && approved == null && mayAnswerAlone(identity, it) }
@@ -197,7 +197,7 @@ class DraftPipeline(
         repo.syncSms(db.contacts().identity(identityId) ?: return false)
         val identity = db.contacts().identity(identityId) ?: return false
         val contact = db.contacts().contact(identity.contactId)?.takeIf { it.enabled } ?: return false
-        if (identity.channel.isWork || !isOn(identity.channel) || repo.isAnswered(identityId) || CaptureStore.openedAt(chatKey) != null) return false
+        if (identity.channel.needsCare || !isOn(identity.channel) || repo.isAnswered(identityId) || CaptureStore.openedAt(chatKey) != null) return false
         // An answer must fit the newest message. The user's own text fits any, but once is enough.
         if (answer != null && (CaptureStore.newestAt(chatKey) ?: 0) > newestAt) return false
         if (answer == null && db.autoReplies().count(contact.id, isAnswer = false, now.since) > 0) return false

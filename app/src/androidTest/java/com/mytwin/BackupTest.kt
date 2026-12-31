@@ -54,6 +54,9 @@ class BackupTest {
     private fun create() = runBlocking { backup.create(PASSWORD) }
     private fun restore(file: ByteArray, password: String = PASSWORD) = runBlocking { backup.restore(file, password) }
     private fun content(file: ByteArray) = GZIPInputStream(BackupCrypto.open(file, PASSWORD).inputStream()).bufferedReader().readText()
+    /** The opposite of [content]: a backup file holding [text]. */
+    private fun pack(text: String) =
+        BackupCrypto.seal(ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(text.toByteArray()) } }.toByteArray(), PASSWORD, 1_000)
     private fun known(name: String, channel: Channel = Channel.WHATSAPP) = runBlocking {
         val lines = (1..6).flatMap { listOf(ImportedLine(name, "question $it", it * 1000L), ImportedLine("Me", "answer $it", it * 1000L + 500)) }
         app.graph.repo.importChat(ImportedChat(channel, name, listOf(name, "Me"), lines), "Me").also { app.graph.setContactEnabled(it, true) }
@@ -120,19 +123,26 @@ class BackupTest {
         assertFalse(app.graph.providers.state.value.configs.getValue(ProviderId.CLAUDE).hasKey)
     }
 
-    @Test fun teamsComesBackAsItWasAndAnOlderBackupLeavesItOff() {
-        assumeTrue(Channel.TEAMS in Edition.channels)
-        prefs.setChannel(Channel.TEAMS, true)
+    @Test fun teamsAndViberComeBackAsTheyWereAndAnOlderBackupLeavesThemOff() {
+        val careful = setOf(Channel.TEAMS, Channel.VIBER)
+        assumeTrue(Edition.channels.containsAll(careful))
+        careful.forEach { prefs.setChannel(it, true) }
         val on = create()
-        prefs.setChannel(Channel.TEAMS, false)
+        careful.forEach { prefs.setChannel(it, false) }
         restore(on)
-        assertTrue(Channel.TEAMS in prefs.channels.value)
+        assertEquals(Edition.channels, prefs.channels.value)
+
+        // As written before MyTwin knew Viber, with Teams on.
+        val beforeViber = content(on).replace(",\"VIBER\"", "")
+        assertFalse(beforeViber.contains("VIBER"))
+        restore(pack(beforeViber))
+        assertEquals(Edition.channels - Channel.VIBER, prefs.channels.value)
 
         // As written before MyTwin knew Teams.
         val old = content(on).replace(Regex(",\"channelsOn\":\\[[^]]*]"), "")
-        assertFalse(old.contains("TEAMS"))
-        restore(BackupCrypto.seal(ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(old.toByteArray()) } }.toByteArray(), PASSWORD))
-        assertEquals(Edition.channels - Channel.TEAMS, prefs.channels.value)
+        assertFalse(old.contains("TEAMS") || old.contains("VIBER"))
+        restore(pack(old))
+        assertEquals(Edition.channels - careful, prefs.channels.value)
     }
 
     @Test fun aBackupFromBeforeUsualTonesStillWorks() {
@@ -140,7 +150,7 @@ class BackupTest {
         val now = content(create())
         val old = now.replace(",\"tone\":\"SARCASTIC\"", "")
         assertTrue(now != old && !old.contains("\"tone\""))
-        assertEquals(1, restore(BackupCrypto.seal(ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(old.toByteArray()) } }.toByteArray(), PASSWORD)))
+        assertEquals(1, restore(pack(old)))
         assertNull(contacts().single().tone)
     }
 
@@ -192,14 +202,13 @@ class BackupTest {
         assertThrows(BackupException::class.java) { restore(good, "wrong password") }
         assertUntouched()
         // Correctly locked, but with something in it that can't be read or stored.
-        fun locked(text: String) = BackupCrypto.seal(ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(text.toByteArray()) } }.toByteArray(), PASSWORD, 1_000)
         val lines = content(good).trim().lines()
         listOf(
             lines + "{\"type\":\"something new\"}", lines + "{", lines.drop(1),
             // A chat of nobody: found only while storing.
             lines + lines.first { it.contains("\"type\":\"chat\"") }.replace("\"id\":1,\"contactId\":1", "\"id\":77,\"contactId\":78").replace("externalKey\":\"", "externalKey\":\"x"),
         ).forEach { bad ->
-            assertThrows(BackupException::class.java) { restore(locked(bad.joinToString("\n"))) }
+            assertThrows(BackupException::class.java) { restore(pack(bad.joinToString("\n"))) }
             assertUntouched()
         }
     }

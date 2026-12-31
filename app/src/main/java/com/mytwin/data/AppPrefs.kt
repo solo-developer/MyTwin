@@ -35,7 +35,7 @@ class AppPrefs(private val prefs: SharedPreferences) {
     val active: StateFlow<Boolean> = _active.asStateFlow()
 
     private val _channels = MutableStateFlow(readChannels())
-    /** Platforms MyTwin reads. All but work ones are on by default; contacts are what's off by default. */
+    /** Platforms MyTwin reads. All but those that need care are on by default; contacts are what's off by default. */
     val channels: StateFlow<Set<Channel>> = _channels.asStateFlow()
 
     private val _screenReading = MutableStateFlow(prefs.getBoolean(SCREEN, true))
@@ -220,7 +220,7 @@ class AppPrefs(private val prefs: SharedPreferences) {
 
     private fun readReminders(): ReminderChoice = prefs.getString(REMINDERS, null)?.let { Json.decodeFromString(it) } ?: ReminderChoice()
 
-    private fun readChannels() = Edition.channels.filter { prefs.getBoolean(CHANNEL + it.name, !it.isWork) }.toSet()
+    private fun readChannels() = Edition.channels.filter { prefs.getBoolean(CHANNEL + it.name, !it.needsCare) }.toSet()
 
     private companion object {
         const val ACTIVE = "active"

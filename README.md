@@ -6,7 +6,7 @@ When someone you have switched on messages you, MyTwin reads the notification, a
 
 There is no MyTwin server, and you bring your own AI provider.
 
-There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out what Google restricts: SMS and reading open chats. It also leaves out Teams for now. See [Publishing the Play edition](docs/play-release.md).
+There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out what Google restricts: SMS and reading open chats. It also leaves out Teams and Viber for now. See [Publishing the Play edition](docs/play-release.md).
 
 ## Status
 
@@ -19,6 +19,7 @@ Early version (0.1). It has not been checked on a real phone with real chats yet
 | Messenger | Yes | Import a Facebook download | Not built yet |
 | Instagram | Yes | Import an Instagram download | Not built yet |
 | Teams | Yes, once switched on in **Setup**. Not yet checked against the real app | No import | Not built |
+| Viber | Yes, once switched on in **Setup**. Not yet checked against the real app | No import yet | Not built |
 
 Group chats are ignored. RCS messages are missing from SMS history, because Android does not keep them in the SMS store.
 
@@ -83,7 +84,7 @@ With **Sends AI replies**, people get your own text instead, once, when the repl
 
 Nothing goes out by itself if you opened or answered the chat, or for messages from before you switched the note on. The phone has to be on and online.
 
-**WhatsApp's terms forbid automatic messages**, so your account could be restricted. The Play edition has **Draft only**, and so does Teams, whatever the note says.
+**WhatsApp's terms forbid automatic messages**, so your account could be restricted. The Play edition has **Draft only**, and so do Teams and Viber, whatever the note says.
 
 When a note ends, MyTwin tells you who wrote meanwhile. The list at the top of **Drafts** shows what was sent for you and who still needs an answer. "Maybe answered" means you may have replied in the chat app itself, where MyTwin couldn't see it.
 
@@ -152,6 +153,14 @@ Teams is off until you switch it on under **Setup > Platforms**. Check first tha
 - Your organisation can hide message text in Teams notifications. MyTwin then has nothing to read.
 - Teams may hold back phone notifications while you use it on a computer. To change that, turn off **When active on other devices** in the Teams app's notification settings.
 - MyTwin can't see replies you type in Teams itself.
+
+### Viber
+
+Viber is off until you switch it on under **Setup > Platforms**. **Its [Fair Usage Policy](https://www.viber.com/en/terms/fair-usage-policy/) restricts bots, AI and other automated tools**, so your account could be restricted even though every reply there needs your tap. Read it before you switch Viber on.
+
+- Keep **Show message preview** on in Viber's notification settings. Without it, MyTwin has nothing to read.
+- MyTwin can't see replies you type in Viber itself.
+- Past Viber chats can't be imported yet. To share tone and context, link the person to their chats in another app under **Contacts**.
 
 ## Privacy
 

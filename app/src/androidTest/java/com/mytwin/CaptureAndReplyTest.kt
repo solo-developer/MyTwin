@@ -53,14 +53,19 @@ class CaptureAndReplyTest {
         assertTrue(CaptureStore.chats.value.none { it.contactName == "Asha" })
     }
 
-    @Test fun teamsIsOffUntilSwitchedOnAndNeverInThePlayEdition() {
-        assertFalse(Channel.TEAMS in app.graph.prefs.channels.value)
-        app.post(Channel.TEAMS, "Asha", "hi")
+    @Test fun teamsAndViberAreOffUntilSwitchedOnAndNeverInThePlayEdition() {
+        val careful = listOf(Channel.TEAMS, Channel.VIBER)
+        careful.forEach {
+            assertFalse(it in app.graph.prefs.channels.value)
+            app.post(it, "Asha", "hi")
+        }
         app.post(Channel.MESSENGER, "Marker", "done")
         assertTrue(app.waitFor { CaptureStore.chats.value.any { it.contactName == "Marker" } })
         assertTrue(CaptureStore.chats.value.none { it.contactName == "Asha" })
-        app.graph.prefs.setChannel(Channel.TEAMS, true)
-        assertEquals(Edition.readsOpenChats, Channel.TEAMS in app.graph.prefs.channels.value)
+        careful.forEach {
+            app.graph.prefs.setChannel(it, true)
+            assertEquals("$it", Edition.readsOpenChats, it in app.graph.prefs.channels.value)
+        }
     }
 
     @Test fun readsNothingWithoutConsentWhereItIsNeeded() {

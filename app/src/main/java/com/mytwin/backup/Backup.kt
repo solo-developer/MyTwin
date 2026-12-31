@@ -35,7 +35,7 @@ private sealed interface Line {
     data class Settings(
         val aboutMe: String?, val generalProfile: GeneralProfile, val awayNotes: List<AwayNote>,
         val channelsOff: List<String>, val reminders: ReminderChoice,
-        /** Backups from before Teams don't have it. */
+        /** Backups from before Teams don't have it. Needed for platforms that are off at first. */
         val channelsOn: List<String> = emptyList(),
     ) : Line
     @Serializable @SerialName("contact") data class OfContact(val it: Contact) : Line
@@ -125,8 +125,8 @@ class Backup(
         prefs.replaceAwayNotes(settings.awayNotes)
         prefs.setReminders(settings.reminders)
         Edition.channels.forEach {
-            // A backup that doesn't know a work platform must not switch it on.
-            prefs.setChannel(it, if (it.isWork) it.name in settings.channelsOn else it.name !in settings.channelsOff)
+            // A backup that doesn't know a platform that needs care must not switch it on.
+            prefs.setChannel(it, if (it.needsCare) it.name in settings.channelsOn else it.name !in settings.channelsOff)
         }
         people
     }
