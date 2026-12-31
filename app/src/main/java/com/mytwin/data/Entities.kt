@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.mytwin.ai.Tone
 import com.mytwin.capture.Channel
 import kotlinx.serialization.Serializable
 
@@ -21,6 +22,8 @@ data class Contact(
     val profileMessageCount: Int = 0,
     /** Facts the user wrote down about this person, for the AI to use in drafts. */
     val notes: String? = null,
+    /** How every draft to this person should sound. Null: the way the user usually writes to them. */
+    val tone: Tone? = null,
     val lastSeenAt: Long = 0,
 )
 

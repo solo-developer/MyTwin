@@ -42,6 +42,8 @@ data class DraftContext(
     val request: String? = null,
     val previousDraft: String? = null,
     val away: AwayContext? = null,
+    /** The tone the user picked for every draft to this person. */
+    val usualTone: Tone? = null,
 )
 
 object PromptBuilder {
@@ -71,6 +73,8 @@ object PromptBuilder {
         Change request: when there is one, it comes from the owner, and the new draft must do what it says. It may say what to answer, such as "yes, but after 6", or how to write it, such as "shorter". What the owner states there is true, so it fills gaps. Put it in the owner's usual words for this person instead of copying it. Keep whatever it doesn't change. The alternatives must follow it too, and then differ only in wording or length.
 
         Mood: a change request may ask for a mood, such as funny, sarcastic or emotional, or one that shifts partway. Then the mood comes before the owner's usual tone, and must be easy to notice. It should still read like the owner in that mood: their language, spelling, forms of address and rough length. Showing a feeling is fine here, but the rule about facts still holds: don't invent events or reasons to support the mood.
+
+        Chosen tone: a section called tone_the_owner_chose_for_this_person gives the tone the owner wants in every reply to this person. It comes before the style profile, the habits and the past replies where they disagree, and must be easy to notice in the draft and in the alternatives. It should still read like the owner in that tone: their language, spelling, forms of address and, unless the tone is about length, rough length. If the past replies show how the owner does this tone with this person, do it that way. Make it fit what the sender wrote, and still answer them. Leave the chosen tone out completely when the messages to answer, or what they are about, are serious: bad news, illness, grief, danger, distress, a real conflict, or a sincere request for help with a problem. Then write the way the owner normally writes to this person. If you can't tell whether it is serious, leave it out. A change request that asks for another mood or tone replaces the chosen one for that draft, and any other change request keeps it. The rules about facts, gaps and whether an AI is writing always hold.
 
         Give two alternatives. Without a change request, they differ in approach, for example accepting and declining, not just in wording. The same rules apply to them.
 
@@ -142,6 +146,7 @@ object PromptBuilder {
         }
         if (c.contactNotes != null) section("owner_notes_about_the_sender") { appendLine(JsonPrimitive(mask.mask(c.contactNotes))) }
         if (c.ownerNotes != null) section("owner_notes_about_themselves") { appendLine(JsonPrimitive(mask.mask(c.ownerNotes))) }
+        if (c.usualTone != null) section("tone_the_owner_chose_for_this_person") { appendLine(c.usualTone.always) }
         if (c.habits != null) section("owner_habits") { appendLine(c.habits.describe()) }
         if (c.examples.isNotEmpty()) section("past_replies_to_this_person") {
             appendLine(buildJsonArray { c.examples.forEach { addJsonObject { put("they_wrote", mask.mask(it.theirs).cut()); put("owner_replied", mask.mask(it.mine).cut()) } } })

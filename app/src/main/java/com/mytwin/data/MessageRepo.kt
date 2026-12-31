@@ -212,6 +212,7 @@ class MessageRepo(
         contacts.identitiesOf(otherId).forEach { contacts.update(it.copy(contactId = keepId)) }
         contacts.deleteContact(otherId)
         contacts.setNotes(keepId, listOfNotNull(keep.notes, other.notes).joinToString("\n").ifEmpty { null })
+        contacts.setTone(keepId, keep.tone ?: other.tone)
         // The old profile was built from fewer messages; rebuild unless the user wrote it.
         if (!keep.profileEdited) contacts.setProfile(keepId, null, false, 0)
     }

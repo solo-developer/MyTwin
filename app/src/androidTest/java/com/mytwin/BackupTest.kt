@@ -3,6 +3,7 @@ package com.mytwin
 import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mytwin.ai.ProviderId
+import com.mytwin.ai.Tone
 import com.mytwin.backup.Backup
 import com.mytwin.backup.BackupCrypto
 import com.mytwin.backup.BackupException
@@ -71,6 +72,7 @@ class BackupTest {
             app.graph.repo.link(asha, fb)
             db.contacts().setNotes(asha, "my sister")
             db.contacts().setProfile(asha, "Casual", true, 9)
+            db.contacts().setTone(asha, Tone.SARCASTIC)
             app.graph.pipeline.send(sent.id, "yep 6!")
             db.autoReplies().insert(AutoReply(identityId = sent.identityId, text = "In college", sentAt = 5, isAnswer = false))
             db.reminders().insert(Reminder(identityId = sent.identityId, text = "Send the photos", dueAt = Long.MAX_VALUE / 2))
@@ -100,6 +102,7 @@ class BackupTest {
         val c = contacts().single()
         assertEquals(listOf("Asha", "my sister", "Casual"), listOf(c.name, c.notes, c.styleProfile))
         assertTrue(c.enabled && c.profileEdited)
+        assertEquals(Tone.SARCASTIC, c.tone)
         assertEquals(before, texts(c.id))
         assertEquals(setOf(Channel.WHATSAPP, Channel.MESSENGER), identities().map { it.channel }.toSet())
         runBlocking {
@@ -130,6 +133,15 @@ class BackupTest {
         assertFalse(old.contains("TEAMS"))
         restore(BackupCrypto.seal(ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(old.toByteArray()) } }.toByteArray(), PASSWORD))
         assertEquals(Edition.channels - Channel.TEAMS, prefs.channels.value)
+    }
+
+    @Test fun aBackupFromBeforeUsualTonesStillWorks() {
+        runBlocking { db.contacts().setTone(known("Asha"), Tone.SARCASTIC) }
+        val now = content(create())
+        val old = now.replace(",\"tone\":\"SARCASTIC\"", "")
+        assertTrue(now != old && !old.contains("\"tone\""))
+        assertEquals(1, restore(BackupCrypto.seal(ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(old.toByteArray()) } }.toByteArray(), PASSWORD)))
+        assertNull(contacts().single().tone)
     }
 
     @Test fun someoneWhoWritesAgainIsNotDoubled() {

@@ -258,6 +258,8 @@ class DraftPipeline(
                     unsentReply = unsent,
                     request = request,
                     previousDraft = previous.takeIf { request != null },
+                    // Someone should see how a joke will land before it goes out.
+                    usualTone = contact.tone.takeIf { !unseen },
                     away = away?.let { AwayContext(it.note.text, it.since, it.until, unseen) },
                 ),
             )

@@ -68,7 +68,7 @@ fun PrivacyScreen(onBack: (() -> Unit)? = null, onContinue: (() -> Unit)? = null
             Point("Their name and new messages")
             Point("Your recent conversation with them")
             Point("Samples of your past messages, and drafts you changed, to match your tone")
-            Point("Your notes about them and about yourself, and your away note while it is on")
+            Point("Your notes about them and about yourself, the tone you picked for them, and your away note while it is on")
             Point("Replies you send from MyTwin, to look for promises, if you switch that on under Reminders")
             Text("Emails, phone numbers and other long numbers, such as cards, are hidden first: the AI sees \"[number 1]\", and your phone puts the real one back into the draft. Names are still sent. A detail written in an unusual way, such as in words, can be missed.")
             Text("This goes straight from your phone to the provider, using your own API key. The provider's privacy policy says how long it is kept and what it is used for.")

@@ -22,7 +22,7 @@ class DatabaseUpgradeTest {
         helper.createDatabase(NAME, 1).use {
             it.execSQL("INSERT INTO Contact (id, name, enabled, styleProfile, profileEdited, profileMessageCount, lastSeenAt) VALUES (1, 'Asha', 1, 'Casual', 1, 9, 5)")
         }
-        helper.runMigrationsAndValidate(NAME, 5, true).use { db ->
+        helper.runMigrationsAndValidate(NAME, 6, true).use { db ->
             db.query("SELECT name, styleProfile, notes FROM Contact").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(listOf("Asha", "Casual"), listOf(it.getString(0), it.getString(1)))
@@ -40,7 +40,7 @@ class DatabaseUpgradeTest {
                     "lowConfidence, contextStale, status, createdAt) VALUES (1, 1, 'k', 'p', '[]', 1, '', 'normal', 'Yes', '[]', '[]', 0, 0, 'READY', 1)",
             )
         }
-        helper.runMigrationsAndValidate(NAME, 5, true).use { db ->
+        helper.runMigrationsAndValidate(NAME, 6, true).use { db ->
             db.query("SELECT d.text, d.sendAt, c.notes FROM Draft d, Contact c").use {
                 assertTrue(it.moveToFirst())
                 assertEquals(listOf("Yes", "my sister"), listOf(it.getString(0), it.getString(2)))
@@ -58,7 +58,7 @@ class DatabaseUpgradeTest {
                     "lowConfidence, contextStale, status, finalText, createdAt, sendAt) VALUES (1, 1, 'k', 'p', '[]', 1, '', 'normal', 'Yes', '[]', '[]', 0, 0, 'SCHEDULED', 'Yep', 1, 9)",
             )
         }
-        helper.runMigrationsAndValidate(NAME, 5, true).use { db ->
+        helper.runMigrationsAndValidate(NAME, 6, true).use { db ->
             db.query("SELECT finalText, sendAt, awaySince FROM Draft").use {
                 assertTrue(it.moveToFirst())
                 assertEquals("Yep" to 9L, it.getString(0) to it.getLong(1))
@@ -74,9 +74,22 @@ class DatabaseUpgradeTest {
             it.execSQL("INSERT INTO Identity (id, contactId, channel, externalKey, displayName) VALUES (1, 1, 'WHATSAPP', 'k', 'Asha')")
             it.execSQL("INSERT INTO AutoReply (id, identityId, text, sentAt, isAnswer) VALUES (1, 1, 'In college', 7, 0)")
         }
-        helper.runMigrationsAndValidate(NAME, 5, true).use { db ->
+        helper.runMigrationsAndValidate(NAME, 6, true).use { db ->
             db.query("SELECT text FROM AutoReply").use { assertTrue(it.moveToFirst()); assertEquals("In college", it.getString(0)) }
             db.query("SELECT COUNT(*) FROM Reminder").use { assertTrue(it.moveToFirst() && it.getInt(0) == 0) }
+        }
+    }
+
+    @Test fun version5KeepsItsContactsWithoutATone() {
+        helper.createDatabase(NAME, 5).use {
+            it.execSQL("INSERT INTO Contact (id, name, enabled, styleProfile, profileEdited, profileMessageCount, lastSeenAt, notes) VALUES (1, 'Asha', 1, 'Casual', 1, 9, 5, 'my sister')")
+        }
+        helper.runMigrationsAndValidate(NAME, 6, true).use { db ->
+            db.query("SELECT name, styleProfile, notes, tone FROM Contact").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(listOf("Asha", "Casual", "my sister"), (0..2).map(it::getString))
+                assertTrue(it.isNull(3))
+            }
         }
     }
 

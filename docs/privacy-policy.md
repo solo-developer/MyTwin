@@ -32,7 +32,7 @@ For people you switch on, MyTwin sends the provider you chose:
 - their name and new messages
 - your recent conversation with them
 - samples of your past messages, and drafts you changed
-- your notes about them and about yourself, and your away note while it is on
+- your notes about them and about yourself, the tone you picked for them, and your away note while it is on
 - each reply you send from MyTwin, with the messages it answers, to look for things you promised. This is off unless you switch it on under **Reminders** in **Setup**
 
 Before sending, MyTwin replaces emails, phone numbers and other numbers with 7 or more digits, such as card numbers, with placeholders like "[number 1]". Your phone puts the real ones back into the draft. This works by pattern, so it can miss a detail that is written in words, split over several messages or shorter. Names, street addresses and everything else in the text are sent as they are.

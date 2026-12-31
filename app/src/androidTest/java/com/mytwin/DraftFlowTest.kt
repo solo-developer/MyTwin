@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mytwin.ai.AiException
 import com.mytwin.ai.ProviderId
+import com.mytwin.ai.Tone
 import com.mytwin.capture.CaptureStore
 import com.mytwin.capture.Channel
 import com.mytwin.data.Contact
@@ -351,6 +352,29 @@ class DraftFlowTest {
         assertFalse(prompt.contains("from work"))
         runBlocking { app.graph.repo.link(asha, ben) }
         assertEquals("my sister\nfrom work", contact("Asha").notes)
+    }
+
+    @Test fun aPersonsToneReachesOnlyTheirDraftsAndSurvivesLinking() {
+        val asha = known("Asha")
+        val ben = known("Ben", Channel.MESSENGER)
+        runBlocking { db.contacts().setTone(ben, Tone.SARCASTIC) }
+        app.post(Channel.MESSENGER, "Ben", "Dinner?")
+        val d = awaitDraft("Dinner?")
+        assertTrue(app.ai.draftRequests.last().user.contains(Tone.SARCASTIC.always))
+        runBlocking { app.graph.pipeline.rewrite(d.draft.id, d.draft.text, "yes, but after 6") }
+        assertEquals(2, app.ai.draftRequests.size)
+        assertTrue("a rewrite keeps the tone", app.ai.draftRequests.last().user.contains(Tone.SARCASTIC.always))
+        app.post(Channel.WHATSAPP, "Asha", "Lunch?")
+        awaitDraft("Lunch?")
+        assertFalse(app.ai.draftRequests.last().user.contains(Tone.SARCASTIC.always))
+
+        runBlocking { app.graph.repo.link(asha, ben) }
+        assertEquals("taken over, as Asha had none", Tone.SARCASTIC, contact("Asha").tone)
+        val cara = known("Cara", Channel.INSTAGRAM)
+        runBlocking { db.contacts().setTone(cara, Tone.FORMAL); app.graph.repo.link(asha, cara) }
+        assertEquals("her own stays", Tone.SARCASTIC, contact("Asha").tone)
+        runBlocking { db.contacts().setTone(asha, null) }
+        assertNull(contact("Asha").tone)
     }
 
     @Test fun generalProfileFollowsNewMessagesButNotOverTheUsersOwn() = runBlocking {

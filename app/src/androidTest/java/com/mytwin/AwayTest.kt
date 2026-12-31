@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mytwin.ai.AiException
 import com.mytwin.capture.CaptureStore
+import com.mytwin.ai.Tone
 import com.mytwin.capture.Channel
 import com.mytwin.data.AwayMode
 import com.mytwin.data.AwayNote
@@ -62,10 +63,12 @@ class AwayTest {
     private fun automatic() = assumeTrue(Edition.canAutoSend)
 
     @Test fun draftOnlyMentionsItAndNeverSends() {
-        asha(); away(AwayMode.DRAFT)
+        val asha = asha(); away(AwayMode.DRAFT)
+        runBlocking { db.contacts().setTone(asha, Tone.SARCASTIC) }
         post("Lunch?")
         val d = awaitOpen("Lunch?")
         assertTrue(app.ai.draftRequests.last().user.contains("I'm in college"))
+        assertTrue("the user reads this draft, so it has their tone", app.ai.draftRequests.last().user.contains(Tone.SARCASTIC.always))
         assertEquals(prefs.away()!!.since, d.awaySince)
         settle()
         assertTrue(sent.isEmpty())
@@ -137,6 +140,7 @@ class AwayTest {
         automatic(); asha(); away(AwayMode.SEND_AI)
         prefs.setAboutMe("secret plan")
         runBlocking { db.contacts().setNotes(db.contacts().watchContacts().first().single().id, "secret gift") }
+        runBlocking { db.contacts().setTone(db.contacts().watchContacts().first().single().id, Tone.SARCASTIC) }
         post("Lunch?")
         awaitSent(1)
         settle()
@@ -145,6 +149,7 @@ class AwayTest {
         assertEquals("Sent to Asha for you", shown("draft")!!.title())
         val prompt = app.ai.draftRequests.single().user
         assertFalse("private notes need the user to check the reply", prompt.contains("secret"))
+        assertFalse("nobody checks how the joke lands", prompt.contains(Tone.SARCASTIC.always))
         assertTrue(prompt.contains("The owner will not read this draft"))
     }
 

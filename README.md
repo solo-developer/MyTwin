@@ -29,6 +29,7 @@ Group chats are ignored. RCS messages are missing from SMS history, because Andr
 - **Learns from your edits.** Drafts you changed before sending are used as examples for later ones.
 - **Doesn't guess facts.** If a reply needs something only you know, the draft has a gap like `[time]`, and you fill it in before sending.
 - **Changes tone in one tap.** Funny, Sarcastic, Emotional, "Emotional, then funny", Warmer, More formal or Shorter, with Undo. It applies to that one draft, and also works in the box over the current app.
+- **Keeps a tone for each person.** Under **Usual tone** on a contact's page, pick one of these tones for every new draft to them, such as always sarcastic with one friend. It still goes by how you write to them. The AI is told to drop it when a message is serious, and replies an away note sends by itself don't use it. A tone or request on a single draft comes first.
 - **Takes direction.** Type what you want to say, like "yes, but after 6", and the draft is rewritten that way in your tone. This also works in the box over the current app.
 - **Uses your notes.** Write down facts about a person in **Contacts**, or about yourself in **Setup**, so drafts have fewer gaps.
 - **Offers choices.** Each draft can come with two alternatives.
@@ -99,7 +100,7 @@ Nothing comes between 22:00 and 8:00. MyTwin also stays quiet when it can't tell
 
 Your data is left out of Android's backups, so it would be lost with the phone. **Setup > Your data > Back up** saves it to a file you can keep anywhere.
 
-- **In it:** people with their profiles and notes, messages, sent replies, promises, away notes and settings.
+- **In it:** people with their profiles, notes and usual tone, messages, sent replies, promises, away notes and settings.
 - **Not in it:** the AI provider and API keys, open drafts and timed replies.
 - The file is encrypted with your password (AES-256-GCM, key from PBKDF2 with 600,000 rounds). **A forgotten password can't be recovered.**
 - **Restoring replaces everything in MyTwin.** If the file can't be read completely, nothing changes. On a new phone, set up the permissions and the AI provider again.
@@ -159,7 +160,7 @@ Teams is off until you switch it on under **Setup > Platforms**. Check first tha
 The app says this on its first launch, and again under **Setup > Where your messages go**. If you change what is stored or sent, update `PrivacyScreen.kt`, `docs/privacy-policy.md` and this section too.
 
 - Everyone is off by default. Until you switch someone on, MyTwin keeps their name, the app they used and when they wrote, but not their new messages, and sends nothing to the AI when they write. Chats you import are stored either way.
-- For people you switch on, their name, new messages, recent conversation, samples of your past replies, drafts you changed and your notes about them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for, and so does your away note while it is on. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
+- For people you switch on, their name, new messages, recent conversation, samples of your past replies, drafts you changed, your notes about them and the tone you picked for them go to the AI provider you chose. Your notes about yourself go with every draft, whoever it is for, and so does your away note while it is on. The general style profile is built from samples of your messages to everyone you have switched on. With a custom server, this goes only to that server.
 - **Emails, phone numbers and other numbers with 7 or more digits never go to the AI as they are**, whichever provider you use. `ContactMask` replaces each one with a placeholder such as `[number 1]`, and the phone puts the real one back into the draft. It goes by patterns, so it can miss details written in words ("asha at gmail dot com"), split over several messages or shorter. Names and street addresses are still sent. Anything new that goes into a prompt must pass through it.
 - If you switch on reminders for promises, each reply you send from MyTwin goes to the AI provider once more, with the messages it answers.
 - A backup file leaves the app only when you make one, and is encrypted with your password.

@@ -14,6 +14,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Update
+import com.mytwin.ai.Tone
 import com.mytwin.capture.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
@@ -47,6 +48,7 @@ interface ContactDao {
     suspend fun setProfile(id: Long, profile: String?, edited: Boolean, count: Int)
 
     @Query("UPDATE Contact SET notes = :notes WHERE id = :id") suspend fun setNotes(id: Long, notes: String?)
+    @Query("UPDATE Contact SET tone = :tone WHERE id = :id") suspend fun setTone(id: Long, tone: Tone?)
 
     @Query("SELECT i.* FROM Identity i JOIN Contact c ON c.id = i.contactId WHERE c.enabled AND i.smsThreadId IS NOT NULL")
     suspend fun enabledSms(): List<Identity>
@@ -219,9 +221,12 @@ interface BackupDao {
 
 @Database(
     entities = [Contact::class, Identity::class, StoredMessage::class, Draft::class, AutoReply::class, Reminder::class],
-    version = 5,
-    // 2: Contact.notes. 3: Draft.sendAt and newestAt. 4: AutoReply, Draft.awaySince. 5: Reminder
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5)],
+    version = 6,
+    // 2: Contact.notes. 3: Draft.sendAt and newestAt. 4: AutoReply, Draft.awaySince. 5: Reminder. 6: Contact.tone
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5), AutoMigration(from = 5, to = 6),
+    ],
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {

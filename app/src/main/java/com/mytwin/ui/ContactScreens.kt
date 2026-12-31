@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +50,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mytwin.Edition
 import com.mytwin.ai.AiException
+import com.mytwin.ai.Tone
 import com.mytwin.capture.Channel
 import com.mytwin.data.Contact
 import com.mytwin.data.ContactSearch
@@ -145,6 +149,16 @@ private fun ImportButtons(contactId: Long?) {
     }
 }
 
+/** Null is the way the user usually writes. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ToneChoice(chosen: Tone?, onChoose: (Tone?) -> Unit) =
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (listOf(null) + Tone.entries).forEach { tone ->
+            FilterChip(chosen == tone, { onChoose(tone) }, { Text(tone?.label ?: "As I usually write") })
+        }
+    }
+
 @Composable
 fun ContactScreen(contactId: Long, onClose: () -> Unit) {
     val graph = graph()
@@ -194,6 +208,14 @@ fun ContactScreen(contactId: Long, onClose: () -> Unit) {
                     status = if (text != null) "Saved. MyTwin won't overwrite your version." else "Cleared. The AI will write a new one."
                 }
                 status?.let { Note(it) }
+            }
+
+            Section("Usual tone") {
+                ToneChoice(c.tone) { graph.scope.launch { graph.db.contacts().setTone(contactId, it) } }
+                Hint(
+                    "New drafts for ${c.name} use this tone, in your own words. Serious messages get your normal style." +
+                        if (Edition.canAutoSend) " So do replies an away note sends by itself." else "",
+                )
             }
 
             Section("Notes about ${c.name}") {
