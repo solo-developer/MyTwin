@@ -1,0 +1,4 @@
+# GitHub Pages publishes this folder. Notes for the developer stay off the website.
+title: MyTwin
+exclude:
+  - play-release.md

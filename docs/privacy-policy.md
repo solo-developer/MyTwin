@@ -1,8 +1,8 @@
 # MyTwin privacy policy
 
-Effective date: [DATE]
+Effective date: 1 January 2027
 
-MyTwin is an Android app by [DEVELOPER NAME]. It drafts replies to your chat messages in your own tone. This policy covers the version on Google Play.
+MyTwin is an Android app by Niroj Dahal. It drafts replies to your chat messages in your own tone. This policy covers the version on Google Play.
 
 ## In short
 
@@ -41,7 +41,7 @@ This happens only after you choose a provider and agree. You can choose Anthropi
 
 ## What we receive
 
-Only reports. If you tap **Report this draft**, we receive the reason, your comment, which AI wrote the draft and the app version. We receive the draft's text only if you include it. We use reports to improve the app and prevent harmful drafts, and delete them after [PERIOD, for example 12 months]. Reports are received through [SERVICE THAT RECEIVES THEM, for example Google Sheets].
+Only reports. If you tap **Report this draft**, we receive the reason, your comment, which AI wrote the draft and the app version. We receive the draft's text only if you include it. We use reports to improve the app and prevent harmful drafts, and delete them after 12 months. Reports are received through Google Sheets.
 
 We don't sell data.
 
@@ -61,10 +61,10 @@ Your chats contain other people's words. Please consider whether they would mind
 
 ## Children
 
-MyTwin is not meant for anyone under [AGE, for example 18].
+MyTwin is not meant for anyone under 18.
 
 ## Changes and contact
 
 We will update this page if the app's use of data changes, and ask for your agreement again where needed.
 
-Contact: [EMAIL ADDRESS]
+Contact: [developer.niroj@gmail.com](mailto:developer.niroj@gmail.com)

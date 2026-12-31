@@ -38,7 +38,7 @@ The differences are in `app/src/personal/` and `app/src/play/`, mainly in each `
    keytool -genkeypair -keystore mytwin-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
    ```
 
-3. **Publish the privacy policy.** Fill in the parts in [brackets] in [privacy-policy.md](privacy-policy.md), read it through, and put it on a public web page.
+3. **Check the privacy policy.** GitHub Pages publishes [privacy-policy.md](privacy-policy.md) from the `docs` folder on `main`, so every pushed change goes live: https://solo-developer.github.io/MyTwin/privacy-policy. It promises that reports arrive in Google Sheets and are deleted after 12 months. Change it if you do either differently.
 4. **Set up somewhere for reports to arrive.** MyTwin posts JSON to an https address. A free way is a Google Sheet: open Extensions > Apps Script, paste this, and deploy it as a web app that runs as you and that anyone can access.
 
    ```js
@@ -56,7 +56,7 @@ The differences are in `app/src/personal/` and `app/src/play/`, mainly in each `
    storePassword=...
    keyAlias=upload
    keyPassword=...
-   privacyUrl=https://...
+   privacyUrl=https://solo-developer.github.io/MyTwin/privacy-policy
    reportUrl=https://...
    ```
 
