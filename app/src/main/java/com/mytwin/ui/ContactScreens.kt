@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -60,29 +61,37 @@ import com.mytwin.history.LinkSuggester
 import kotlinx.coroutines.launch
 
 @Composable
-fun ContactsScreen(search: String, onSearch: (String) -> Unit, onOpen: (Long) -> Unit) {
+fun ContactsScreen(search: String, onSearch: (String) -> Unit, channel: Channel?, onChannel: (Channel?) -> Unit, onOpen: (Long) -> Unit) {
     val graph = graph()
     val contacts by remember(graph) { graph.db.contacts().watchContacts() }.collectAsState(null)
     val identities by remember(graph) { graph.db.contacts().watchIdentities() }.collectAsState(emptyList())
     val everyone = contacts.orEmpty()
-    val shown = remember(everyone, identities, search) {
-        val names = identities.groupBy({ it.contactId }, { it.displayName })
+    val shown = remember(everyone, identities, search, channel) {
+        val own = identities.groupBy { it.contactId }
         val query = ContactSearch(search)
-        everyone.filter { query.matches(names[it.id].orEmpty() + it.name) }
+        everyone.filter { c ->
+            val theirs = own[c.id].orEmpty()
+            (channel == null || theirs.any { it.channel == channel }) && query.matches(theirs.map { it.displayName } + c.name)
+        }
     }
-    BackHandler(search.isNotEmpty()) { onSearch("") }
+    // The chosen one stays even when its last person is gone, so that it can be switched off again.
+    val channels = remember(identities, channel) { Channel.entries.filter { ch -> ch == channel || identities.any { it.channel == ch } } }
+    BackHandler(search.isNotEmpty() || channel != null) { onSearch(""); onChannel(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)) {
         item {
             Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 ScreenTitle("Contacts", "Until you switch someone on, their new messages are not stored and nothing about them goes to the AI.")
-                // Out of the way while searching, so that results fit above the keyboard.
+                // Out of the way while searching, so that results fit above the keyboard. Not while only an app is
+                // chosen: the chips would move away from the finger.
                 if (search.isBlank()) Section("Import past chats") { ImportButtons(null) }
             }
         }
         if (contacts?.isEmpty() == true) item { EmptyState(TwinIcons.People, "Nobody yet", "People appear here after they message you.") }
         if (everyone.isNotEmpty()) item(key = "search") { SearchField(search, onSearch) }
+        if (channels.size > 1 || channel != null) item(key = "channels") { ChannelFilter(channels, channel, onChannel) }
         if (everyone.isNotEmpty() && shown.isEmpty()) {
-            item { EmptyState(Icons.Default.Search, "No match", "Nobody here has a name or number like \"${search.trim()}\".") }
+            val who = if (channel == null) "Nobody here" else "Nobody on ${channel.label}"
+            item { EmptyState(Icons.Default.Search, "No match", if (search.isBlank()) "$who." else "$who has a name or number like \"${search.trim()}\".") }
         }
         itemsIndexed(shown, key = { _, c -> c.id }) { i, c ->
             GroupRow(i, shown.size, onClick = { onOpen(c.id) }) {
@@ -113,6 +122,15 @@ private fun SearchField(value: String, onChange: (String) -> Unit) {
         singleLine = true, shape = MaterialTheme.shapes.medium,
     )
 }
+
+/** Shows only people in one app. Tapping the chosen app again shows everyone. */
+@Composable
+private fun ChannelFilter(channels: List<Channel>, chosen: Channel?, onChoose: (Channel?) -> Unit) =
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
+        channels.forEach { ch ->
+            FilterChip(chosen == ch, { onChoose(ch.takeIf { it != chosen }) }, { Text(ch.label) }, leadingIcon = { ChannelDot(ch) })
+        }
+    }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mytwin.capture.Channel
 import com.mytwin.capture.MessageListenerService
 
 class MainActivity : ComponentActivity() {
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
                 var contactId by rememberSaveable { mutableStateOf<Long?>(null) }
                 /** Kept here so that it is still there after looking at someone. */
                 var contactSearch by rememberSaveable { mutableStateOf("") }
+                var contactChannel by rememberSaveable { mutableStateOf<Channel?>(null) }
                 /** 0 for a new note. */
                 var awayId by rememberSaveable { mutableStateOf<Long?>(null) }
                 var privacy by rememberSaveable { mutableStateOf(false) }
@@ -67,7 +69,7 @@ class MainActivity : ComponentActivity() {
                             TABS.forEachIndexed { i, (label, icon) ->
                                 NavigationBarItem(
                                     selected = tab == i,
-                                    onClick = { tab = i; draftId = null; contactId = null; contactSearch = ""; awayId = null; privacy = false },
+                                    onClick = { tab = i; draftId = null; contactId = null; contactSearch = ""; contactChannel = null; awayId = null; privacy = false },
                                     icon = { Icon(icon, null) },
                                     label = { Text(label) },
                                 )
@@ -86,7 +88,7 @@ class MainActivity : ComponentActivity() {
                             away != null -> AwayScreen(away) { awayId = null }
                             privacy -> PrivacyScreen(onBack = { privacy = false })
                             tab == 0 -> DraftsScreen(onOpen = { draftId = it }, onAway = { awayId = it }, onSetup = { tab = it })
-                            tab == 1 -> ContactsScreen(contactSearch, { contactSearch = it }) { contactId = it }
+                            tab == 1 -> ContactsScreen(contactSearch, { contactSearch = it }, contactChannel, { contactChannel = it }) { contactId = it }
                             tab == 2 -> AiScreen()
                             else -> SetupScreen(onPrivacy = { privacy = true })
                         }
