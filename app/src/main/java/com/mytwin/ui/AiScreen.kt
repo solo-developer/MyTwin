@@ -69,6 +69,7 @@ fun AiScreen() {
             }
         }
         if (state.active != null) TextButton(graph.providers::deactivate) { Text("Turn off AI drafting") }
+        Hint("To pause MyTwin and keep your provider, use the switch at the top of Drafts.")
     }
     confirm?.let { id ->
         Confirm(

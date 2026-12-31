@@ -66,15 +66,17 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onAway: (Long) -> Unit, onSetup: (Int) 
 
     val imported by remember(graph) { graph.db.messages().watchAnyImported() }.collectAsState(false)
     val promises by remember(graph) { graph.db.reminders().watchPromises() }.collectAsState(emptyList())
+    val active by graph.prefs.active.collectAsStateWithLifecycle()
     val someoneOn = contacts?.any { it.enabled }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             val waiting = drafts?.size ?: 0
             ScreenTitle("Drafts", if (waiting == 0) null else if (waiting == 1) "1 reply waiting for you" else "$waiting replies waiting for you")
         }
+        item { OnOffCard(active) }
         item { AwayRecapCard(onOpen) }
-        item { AwayNotes(onAway) }
-        if (!listening || providers.active == null || someoneOn == false) item {
+        if (active) item { AwayNotes(onAway) }
+        if (active && (!listening || providers.active == null || someoneOn == false)) item {
             Section("Finish setting up") {
                 SetupStep(listening, "Turn on message reading", "MyTwin needs access to notifications to see new messages.", "Open setup") { onSetup(MainActivity.TAB_SETUP) }
                 SetupStep(providers.active != null, "Choose an AI provider", "Nothing is drafted until one is active.", "Set up AI") { onSetup(MainActivity.TAB_AI) }
@@ -88,11 +90,28 @@ fun DraftsScreen(onOpen: (Long) -> Unit, onAway: (Long) -> Unit, onSetup: (Int) 
                 ) { onSetup(MainActivity.TAB_CONTACTS) }
             }
         }
-        if (someoneOn == true && drafts?.isEmpty() == true) item {
+        if (active && someoneOn == true && drafts?.isEmpty() == true) item {
             EmptyState(TwinIcons.Chats, "No drafts waiting", "When someone you switched on messages you, a reply in your own words appears here.")
         }
         items(drafts.orEmpty(), key = { it.draft.id }) { d -> DraftCard(d, Modifier.animateItem()) { onOpen(d.draft.id) } }
         if (promises.isNotEmpty()) item { Promises(promises) }
+    }
+}
+
+/** Turns MyTwin itself on and off, for example when there is no working API key. */
+@Composable
+private fun OnOffCard(active: Boolean) {
+    val graph = graph()
+    Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.card) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            SwitchRow("MyTwin", active) { graph.setActive(it) }
+            if (!active) Box(Modifier.padding(bottom = 10.dp)) {
+                Hint(
+                    "No drafts, no requests to your AI provider, and nothing is sent by itself. " +
+                        "Messages from people you switched on are still saved, so MyTwin keeps learning how you write.",
+                )
+            }
+        }
     }
 }
 
@@ -210,6 +229,7 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
     if (reporting) ReportDialog((listOf(d.draft.text) + d.draft.alternatives).joinToString("\n\n")) { reporting = false }
 
     fun dismiss() { graph.scope.launch { graph.pipeline.dismiss(draftId) }; onClose() }
+    val active by graph.prefs.active.collectAsStateWithLifecycle()
     val status = d.draft.status
     val gap = d.draft.hasGap(text)
 
@@ -263,7 +283,7 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp)) {
                 notice?.let { Note(it, NoteKind.PROBLEM) }
                 if (status == DraftStatus.READY && gap) Hint("Replace the part in [brackets] to send.")
-                if (status == DraftStatus.READY && later && !gap) LaterChips(d, text, !busy && text.isNotBlank()) { at ->
+                if (status == DraftStatus.READY && active && later && !gap) LaterChips(d, text, !busy && text.isNotBlank()) { at ->
                     work({ graph.pipeline.schedule(draftId, text, at) }) { ok ->
                         if (ok) onClose() else notice = "${d.channel.label} no longer accepts a reply from here, so it can't be sent later."
                     }
@@ -284,7 +304,7 @@ fun DraftEditor(draftId: Long, onClose: () -> Unit) {
                             val canSend = !busy && text.isNotBlank() && !gap
                             TextButton(::dismiss) { Text("Dismiss") }
                             Spacer(Modifier.weight(1f))
-                            LaterButton(canSend) { later = !later }
+                            if (active) LaterButton(canSend) { later = !later }
                             SendButton("Send", canSend) { sendNow(text) }
                         }
                     }

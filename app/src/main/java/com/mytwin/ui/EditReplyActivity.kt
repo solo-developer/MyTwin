@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mytwin.MyTwinApp
 import com.mytwin.data.Draft
 import com.mytwin.data.DraftStatus
@@ -100,6 +101,7 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var request by rememberSaveable { mutableStateOf("") }
     val open = d.draft.status == DraftStatus.READY
+    val active by graph.prefs.active.collectAsStateWithLifecycle()
     val gap = d.draft.hasGap(reply.text)
     val sent = d.draft.status == DraftStatus.SENT
 
@@ -183,10 +185,10 @@ private fun EditBox(d: DraftWithName, onClose: () -> Unit) {
                         OptionBubble(other, !busy, maxLines = 2) { picked = other; reply = atEnd(other) }
                     }
                 }
-                if (later && open && !gap) LaterChips(d, reply.text.trim(), !busy && reply.text.isNotBlank(), ::sendLater)
+                if (later && open && active && !gap) LaterChips(d, reply.text.trim(), !busy && reply.text.isNotBlank(), ::sendLater)
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) {
                     TextButton(onClose) { Text("Cancel") }
-                    if (open) LaterButton(!busy && !gap && reply.text.isNotBlank()) { later = !later }
+                    if (open && active) LaterButton(!busy && !gap && reply.text.isNotBlank()) { later = !later }
                     SendButton("Send", !busy && !sent && !gap && reply.text.isNotBlank()) {
                         busy = true
                         scope.launch {

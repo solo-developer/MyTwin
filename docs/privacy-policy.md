@@ -49,6 +49,7 @@ We don't sell data.
 
 - Switch a person off, or delete them, in **Contacts**.
 - Stop sending data to an AI provider with **Turn off AI drafting** in **AI**.
+- Pause MyTwin with the switch at the top of **Drafts**. Nothing about your chats goes to an AI provider while it is off, but new messages from people you switched on are still stored on your phone.
 - Remove everything from your phone with **Delete all data** in **Setup**. This also withdraws your agreement. It doesn't delete backup files you made: delete those where you saved them.
 - Turn off notification access in Android's settings.
 

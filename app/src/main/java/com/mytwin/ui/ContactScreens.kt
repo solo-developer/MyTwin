@@ -181,7 +181,7 @@ fun ContactScreen(contactId: Long, onClose: () -> Unit) {
                         scope.launch {
                             status = try {
                                 own.forEach { graph.repo.syncSms(it) }
-                                graph.profiler.rebuild(c, graph.providers.active())
+                                graph.profiler.rebuild(c, graph.ai())
                                 "Profile updated."
                             } catch (e: AiException) {
                                 e.message

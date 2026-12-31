@@ -83,6 +83,21 @@
             android:name=".draft.QuietAlarmReceiver"
             android:exported="false" />
 
+        <!-- The on/off switch in Quick Settings. Only Android itself may use it. -->
+        <service
+            android:name=".ui.OnOffTile"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <service
             android:name=".capture.MessageListenerService"
             android:exported="true"

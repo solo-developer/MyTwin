@@ -172,7 +172,7 @@ private fun AboutYou() {
                     status = "Reading your messages..."
                     scope.launch {
                         status = try {
-                            if (graph.profiler.rebuildGeneral(graph.providers.active()) != null) "Profile updated."
+                            if (graph.profiler.rebuildGeneral(graph.ai()) != null) "Profile updated."
                             else "Not enough messages yet. It needs ${StyleProfiler.MIN_GENERAL} of yours to people you switched on."
                         } catch (e: AiException) {
                             e.message

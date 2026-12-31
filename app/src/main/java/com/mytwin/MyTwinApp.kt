@@ -2,6 +2,7 @@ package com.mytwin
 
 import android.app.Application
 import android.content.Context
+import com.mytwin.ai.AiException
 import com.mytwin.ai.AiProvider
 import com.mytwin.ai.ProviderSettings
 import com.mytwin.backup.Backup
@@ -20,6 +21,7 @@ import com.mytwin.draft.StyleProfiler
 import com.mytwin.screen.ScreenStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -42,7 +44,7 @@ class AppGraph(
     val db: AppDatabase,
     prefsSuffix: String = "",
     waitMs: Long = 5_000,
-    provider: (() -> AiProvider)? = null,
+    private val provider: (() -> AiProvider)? = null,
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val prefs = AppPrefs(context.getSharedPreferences("app$prefsSuffix", Context.MODE_PRIVATE))
@@ -53,9 +55,9 @@ class AppGraph(
     val sendLater = SendLater(context)
     val alarms = QuietAlarms(context)
     val recap = AwayRecap(db, repo)
-    val reminders = Reminders(db, prefs, notifier, provider ?: providers::active)
-    val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, provider ?: providers::active, { prefs.aboutMe.value },
-        prefs::away, sendLater, reminders, { it in prefs.channels.value }, { prefs.reminders.value.unanswered }, waitMs)
+    val reminders = Reminders(db, prefs, notifier, ::ai)
+    val pipeline = DraftPipeline(context, db, repo, profiler, notifier, scope, ::ai, { prefs.aboutMe.value },
+        prefs::away, sendLater, reminders, { it in prefs.channels.value }, { prefs.active.value && prefs.reminders.value.unanswered }, { prefs.active.value }, waitMs)
 
     val backup = Backup(db, prefs, pipeline)
 
@@ -65,6 +67,20 @@ class AppGraph(
         scope.launch { prefs.activeAway.collect { alarms.set(QuietAlarms.AWAY_OVER, it?.until) } }
         scope.launch { db.reminders().watchNext().distinctUntilChanged().collect { alarms.set(QuietAlarms.REMIND, it) } }
         scope.launch { prefs.endedAway.collect { if (it == null) notifier.cancelRecap() else announce(it) } }
+    }
+
+    /** The AI for anything about the user's chats. Refuses while MyTwin is off, so that nothing can ask it then. */
+    fun ai(): AiProvider {
+        if (!prefs.active.value) throw AiException(AiException.Kind.NOT_SET_UP, "MyTwin is off. Turn it on at the top of Drafts first.")
+        return provider?.invoke() ?: providers.active()
+    }
+
+    /** Turns MyTwin itself on or off. Counts at once; the returned job tidies up or catches up. */
+    fun setActive(on: Boolean): Job {
+        prefs.setActive(on)
+        // Otherwise automatic replies would start again by surprise when MyTwin is turned back on.
+        if (!on) prefs.turnOffAway(inApp = true)
+        return scope.launch { if (on) pipeline.onTurnedOn() else pipeline.onTurnedOff() }
     }
 
     /** Tells the user what happened while they were away, once. Called by the alarm, and by whatever else notices that the time is up. */

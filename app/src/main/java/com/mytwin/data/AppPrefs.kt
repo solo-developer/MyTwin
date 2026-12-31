@@ -30,6 +30,10 @@ data class ReminderChoice(
 )
 
 class AppPrefs(private val prefs: SharedPreferences) {
+    private val _active = MutableStateFlow(prefs.getBoolean(ACTIVE, true))
+    /** Whether MyTwin is on. While off it still stores messages, but asks the AI nothing and sends nothing by itself. Change it with AppGraph.setActive. */
+    val active: StateFlow<Boolean> = _active.asStateFlow()
+
     private val _channels = MutableStateFlow(readChannels())
     /** Platforms MyTwin reads. All but work ones are on by default; contacts are what's off by default. */
     val channels: StateFlow<Set<Channel>> = _channels.asStateFlow()
@@ -72,6 +76,11 @@ class AppPrefs(private val prefs: SharedPreferences) {
     fun setPrivacyRead() {
         prefs.edit { putBoolean(PRIVACY_READ, true) }
         _privacyRead.value = true
+    }
+
+    fun setActive(on: Boolean) {
+        prefs.edit { putBoolean(ACTIVE, on) }
+        _active.value = on
     }
 
     fun setChannel(channel: Channel, on: Boolean) {
@@ -186,6 +195,7 @@ class AppPrefs(private val prefs: SharedPreferences) {
 
     fun clear() {
         prefs.edit { clear() }
+        _active.value = true
         _channels.value = readChannels()
         _screenReading.value = true
         _generalProfile.value = readGeneralProfile()
@@ -213,6 +223,7 @@ class AppPrefs(private val prefs: SharedPreferences) {
     private fun readChannels() = Edition.channels.filter { prefs.getBoolean(CHANNEL + it.name, !it.isWork) }.toSet()
 
     private companion object {
+        const val ACTIVE = "active"
         const val CHANNEL = "channel."
         const val SCREEN = "screenReading"
         const val GENERAL = "generalProfile"

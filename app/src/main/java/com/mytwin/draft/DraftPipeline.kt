@@ -58,6 +58,8 @@ class DraftPipeline(
     private val reminders: Reminders,
     private val isOn: (Channel) -> Boolean,
     private val remindsOfDrafts: () -> Boolean,
+    /** Whether MyTwin is on. While off, messages are stored and nothing more. */
+    private val isActive: () -> Boolean,
     private val waitMs: Long = 5_000,
 ) {
     private val storing = Mutex()
@@ -76,6 +78,7 @@ class DraftPipeline(
                 // Usually a new draft follows and makes the sound.
                 .forEach { holdLocked(it, "A new message came in.", alert = isMediaOnly) }
         }
+        if (!isActive()) return@launch
         val waiting = chat.messages.takeLastWhile { !it.fromMe }
         // A photo or voice note alone gets no draft: the AI can't see it.
         val incomingAt = waiting.lastOrNull { !it.isMedia }?.timestamp ?: return@launch
@@ -115,7 +118,22 @@ class DraftPipeline(
         }
     }
 
+    /** Drafts for messages that are still waiting. Those that have a draft already, or an answer, get none. */
+    fun onTurnedOn() = CaptureStore.chats.value.filter { CaptureStore.isWaiting(it.key) }.forEach { onIncoming(it) }
+
+    /** Gives up drafts being written, and turns timed replies back into normal drafts. */
+    suspend fun onTurnedOff() {
+        // It may be on again by now.
+        if (isActive()) return
+        pending.values.forEach { it.cancel() }
+        pending.clear()
+        changing.withLock {
+            if (!isActive()) db.drafts().scheduled().forEach { holdLocked(it, TURNED_OFF, alert = false) }
+        }
+    }
+
     private suspend fun createDraft(identity: Identity, chat: IncomingChat, incoming: List<String>, incomingAt: Long) {
+        if (!isActive()) return
         // Messages from before the note was switched on were not written to someone who is away.
         val now = away()?.takeIf { !identity.channel.isWork && incomingAt >= it.since && it.note.activeMode != AwayMode.DRAFT }
         val approved = db.drafts().open(identity.id).firstNotNullOfOrNull { it.finalText }
@@ -135,6 +153,8 @@ class DraftPipeline(
     }
 
     private suspend fun saveNewLocked(draft: Draft, chat: IncomingChat, unseen: Away?) {
+        // Turned off while the AI was working.
+        if (!isActive()) return
         val identityId = draft.identityId
         // Again, because one may have been scheduled while the AI was working.
         val held = db.drafts().open(identityId).firstOrNull { it.finalText != null }
@@ -169,6 +189,7 @@ class DraftPipeline(
      * Returns false if nothing was sent.
      */
     private suspend fun autoSendLocked(identityId: Long, chatKey: String, started: Away, answer: Draft? = null, newestAt: Long = 0): Boolean {
+        if (!isActive()) return false
         val now = away()?.takeIf { it.since == started.since } ?: return false
         val mode = now.note.activeMode
         if (mode == AwayMode.DRAFT || (answer != null && mode != AwayMode.SEND_AI)) return false
@@ -338,13 +359,17 @@ class DraftPipeline(
 
     /**
      * Sends exactly [text] at [at]. Call only from a user tap. Returns false if that is already
-     * impossible, in which case a notification offers to copy the reply.
+     * impossible, in which case a notification offers to copy the reply, or says that MyTwin is off.
      */
     suspend fun schedule(draftId: Long, text: String, at: Long): Boolean = changing.withLock {
         val draft = db.drafts().get(draftId) ?: return false
         if (draft.status == DraftStatus.SCHEDULED) return true
         if (draft.status != DraftStatus.READY || text.isBlank() || draft.hasGap(text)) return false
         val approved = draft.copy(finalText = text, error = null)
+        if (!isActive()) {
+            holdLocked(approved, TURNED_OFF, alert = true)
+            return false
+        }
         if (CaptureStore.replyAction(draft.chatKey) == null) {
             couldNotSend(approved)
             return false
@@ -391,6 +416,7 @@ class DraftPipeline(
         awaitListener()
         changing.withLock {
             val draft = db.drafts().get(draftId)?.takeIf { it.status == DraftStatus.SCHEDULED } ?: return
+            if (!isActive()) return holdLocked(draft, TURNED_OFF, alert = true)
             val text = draft.finalText ?: return
             val dueAt = draft.sendAt ?: return
             val now = System.currentTimeMillis()
@@ -522,6 +548,7 @@ class DraftPipeline(
 
     companion object {
         const val AWAY_ENDED = "It was written while your away note was on, and that has ended. Check that it still fits."
+        const val TURNED_OFF = "MyTwin was turned off."
         const val MAX_ANSWERS = 5
         private const val RECENT = 20
         private const val LISTENER_WAIT_MS = 5_000L

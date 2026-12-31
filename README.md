@@ -38,6 +38,20 @@ Group chats are ignored. RCS messages are missing from SMS history, because Andr
 - **Works over the app you are in.** You can send from the notification or edit in a box on top of the current app. If the chat app no longer accepts a reply, one tap copies the text and opens that app.
 - **Links the same person across apps**, so their chats share tone and context.
 
+## Turn MyTwin off
+
+If you have no working API key, or just want a break, use the **MyTwin** switch at the top of **Drafts**. While it is off:
+
+- There are no drafts, no requests to your AI provider, and nothing is sent by itself. The one exception is **Save and test** in **AI**, which sends a made-up message, so you can check a new key first.
+- Messages from people you switched on are still stored, so MyTwin keeps learning how you write.
+- Drafts that were already waiting stay, and you can still send them. Timed replies go back to normal drafts.
+- An away note that is on ends. It doesn't come back by itself.
+- You are still reminded of things you promised, but not of unanswered messages.
+
+When you switch it on again, MyTwin drafts for messages that are still waiting in your notifications.
+
+There is also a Quick Settings tile. Swipe down twice, tap the pencil, and drag **MyTwin** into the panel.
+
 ## Timed replies
 
 A timed reply sends exactly the text you approved, once. MyTwin holds it and asks you instead if:
@@ -48,7 +62,7 @@ A timed reply sends exactly the text you approved, once. MyTwin holds it and ask
 
 It also asks you first if the reply was written while an away note was on that has ended since.
 
-It is cancelled if you already answered, or if you switched off the contact or platform.
+It is cancelled if you already answered, or if you switched off the contact or platform. If you turn MyTwin itself off, the reply goes back to being a normal draft.
 
 Replies go out through the chat app's own notification. Seconds or minutes should usually work. After hours, a restart, or opening the chat, the chat app may no longer accept one. MyTwin then tells you and offers to copy the text.
 
@@ -195,7 +209,7 @@ The app is written in Kotlin with Jetpack Compose and Room. The main code is in 
 | `ai` | Providers, prompts and encrypted key storage |
 | `draft` | From incoming message to draft, notification and send, now or later. Also reminders and the list of who wrote while you were away |
 | `backup` | The password-protected backup file |
-| `ui` | Screens |
+| `ui` | Screens, and the Quick Settings tile |
 
 What differs between the editions is in `app/src/personal/` and `app/src/play/`, mainly in each `Edition.kt`.
 
