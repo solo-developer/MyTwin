@@ -36,7 +36,8 @@ data class DraftWithName(
 
 @Dao
 interface ContactDao {
-    @Query("SELECT * FROM Contact ORDER BY enabled DESC, lastSeenAt DESC, name") fun watchContacts(): Flow<List<Contact>>
+    /** Not sorted by who is switched on: a person must not move when their switch is tapped. */
+    @Query("SELECT * FROM Contact ORDER BY lastSeenAt DESC, name") fun watchContacts(): Flow<List<Contact>>
     @Query("SELECT * FROM Contact WHERE id = :id") fun watchContact(id: Long): Flow<Contact?>
     @Query("SELECT * FROM Contact WHERE id = :id") suspend fun contact(id: Long): Contact?
     @Insert suspend fun insert(contact: Contact): Long

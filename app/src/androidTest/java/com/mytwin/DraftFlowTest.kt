@@ -69,6 +69,15 @@ class DraftFlowTest {
         assertTrue(awaitDraft("private words").draft.lowConfidence)
     }
 
+    @Test fun switchingSomeoneOnOrOffKeepsTheirPlaceInTheList() {
+        val ids = runBlocking { listOf("Asha" to 3L, "Ben" to 2L, "Chitra" to 1L).map { (name, at) -> db.contacts().insert(Contact(name = name, lastSeenAt = at)) } }
+        listOf(ids[2] to true, ids[0] to true, ids[0] to false).forEach { (id, on) ->
+            runBlocking { app.graph.setContactEnabled(id, on) }
+            assertEquals(on, contacts().first { it.id == id }.enabled)
+            assertEquals(ids, contacts().map { it.id })
+        }
+    }
+
     @Test fun draftsWithHistoryThenSendsExactlyOnce() {
         known("Asha")
         app.post(Channel.WHATSAPP, "Asha", "Dinner?")
