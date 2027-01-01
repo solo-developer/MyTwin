@@ -8,6 +8,18 @@ There is no MyTwin server, and you bring your own AI provider.
 
 There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out SMS, reading open chats, Viber, and away notes that send by themselves. See [Publishing the Play edition](docs/play-release.md).
 
+## Screenshots
+
+From the personal edition. The people and messages are made up.
+
+| A draft pops up | Edit it over the current app | All waiting drafts |
+|:---:|:---:|:---:|
+| <img src="screenshots/popup.png" width="240" alt="A notification with a draft reply and the buttons Send, Send in about 4 minutes, and Edit"> | <img src="screenshots/edit-box.png" width="240" alt="A box over the home screen with the message, the draft, tone buttons and two alternatives"> | <img src="screenshots/drafts.png" width="240" alt="The Drafts screen with the MyTwin switch, an away note and two drafts"> |
+| **Change the tone or say what you want** | **Send it later** | **Keep a usual tone for a person** |
+| <img src="screenshots/reply.png" width="240" alt="A draft with tone buttons, a field to tell the AI what to say, and two alternatives"> | <img src="screenshots/send-later.png" width="240" alt="Times to send the reply, starting with about 3 minutes, which is usual for this person"> | <img src="screenshots/usual-tone.png" width="240" alt="A contact's page with Funny chosen as the usual tone, and notes about the person"> |
+| **Choose who gets drafts** | **Write an away note** | **See who wrote while you were away** |
+| <img src="screenshots/contacts.png" width="240" alt="The contact list with a search field, app filters and a switch for each person"> | <img src="screenshots/away-note.png" width="240" alt="An away note with its text, end time and what happens when someone writes"> | <img src="screenshots/welcome-back.png" width="240" alt="A list of who wrote during an away note, what was sent for you and who still needs an answer"> |
+
 ## Status
 
 Early version (0.1). It has not been checked on a real phone with real chats yet.
