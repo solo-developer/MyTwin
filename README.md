@@ -8,6 +8,8 @@ There is no MyTwin server, and you bring your own AI provider.
 
 There are two editions, built from the same code. This page describes the **personal** edition, which you install yourself. The **Play** edition is for Google Play and leaves out SMS, reading open chats, Viber, and away notes that send by themselves. See [Publishing the Play edition](docs/play-release.md).
 
+**[Download MyTwin 0.1 (APK, 73 MB)](https://github.com/solo-developer/MyTwin/releases/download/v0.1/MyTwin-0.1-personal.apk)** for Android 12 or later, then follow [Set it up](#set-it-up). Other versions are under [Releases](https://github.com/solo-developer/MyTwin/releases).
+
 ## Screenshots
 
 From the personal edition. The people and messages are made up.
@@ -123,7 +125,7 @@ Your data is left out of Android's backups, so it would be lost with the phone. 
 
 You need a phone with Android 12 or later, and an AI provider.
 
-1. Build and install the app (see below).
+1. [Download the APK](https://github.com/solo-developer/MyTwin/releases/latest) and open it on your phone. Allow your browser or file manager to install apps if Android asks. You can also [build it yourself](#build).
 2. In **Setup**, turn on the permissions. Only the first is required:
 
    | Permission | Why |
