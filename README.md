@@ -22,18 +22,16 @@ From the personal edition. The people and messages are made up.
 | **Choose who gets drafts** | **Write an away note** | **See who wrote while you were away** |
 | <img src="screenshots/contacts.png" width="240" alt="The contact list with a search field, app filters and a switch for each person"> | <img src="screenshots/away-note.png" width="240" alt="An away note with its text, end time and what happens when someone writes"> | <img src="screenshots/welcome-back.png" width="240" alt="A list of who wrote during an away note, what was sent for you and who still needs an answer"> |
 
-## Status
-
-Early version (0.1). It has not been checked on a real phone with real chats yet.
+## Supported apps
 
 | Channel | Drafts from new messages | Past messages | Reading the open chat |
 |---|---|---|---|
 | SMS | Yes | Read from the phone | Not needed |
-| WhatsApp | Yes | Import a chat export | Built, but not yet checked against the real app |
+| WhatsApp | Yes | Import a chat export | Yes |
 | Messenger | Yes | Import a Facebook download | Not built yet |
 | Instagram | Yes | Import an Instagram download | Not built yet |
-| Teams | Yes, once switched on in **Setup**. Not yet checked against the real app | No import | Not built |
-| Viber | Yes, once switched on in **Setup**. Not yet checked against the real app | No import yet | Not built |
+| Teams | Yes, once switched on in **Setup** | No import | Not built |
+| Viber | Yes, once switched on in **Setup** | No import yet | Not built |
 
 Group chats are ignored. RCS messages are missing from SMS history, because Android does not keep them in the SMS store.
 
